@@ -1,0 +1,240 @@
+from __future__ import annotations
+
+import secrets
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    event,
+)
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .extensions import db
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+@event.listens_for(Engine, "connect")
+def _sqlite_foreign_keys(dbapi_connection, _record):
+    # SQLite only enforces ON DELETE CASCADE with this pragma on.
+    if type(dbapi_connection).__module__.startswith("sqlite3"):
+        cur = dbapi_connection.cursor()
+        cur.execute("PRAGMA foreign_keys=ON")
+        cur.close()
+
+
+QUESTION_TYPES = ("single_choice",)
+
+
+class User(db.Model):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Wikimedia central user id (the OAuth profile "sub"); "dev-<name>" for dev logins.
+    wiki_id: Mapped[str] = mapped_column(String(64), unique=True)
+    username: Mapped[str] = mapped_column(String(255), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    last_login_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    quizzes: Mapped[list[Quiz]] = relationship(back_populates="owner", cascade="all, delete-orphan")
+
+
+class Quiz(db.Model):
+    __tablename__ = "quizzes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(255), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    join_code: Mapped[str] = mapped_column(String(16), unique=True)
+    default_time_limit: Mapped[int] = mapped_column(Integer, default=20)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    owner: Mapped[User] = relationship(back_populates="quizzes")
+    sections: Mapped[list[Section]] = relationship(
+        back_populates="quiz", cascade="all, delete-orphan", order_by="Section.position"
+    )
+    shares: Mapped[list[QuizShare]] = relationship(back_populates="quiz", cascade="all, delete-orphan")
+    games: Mapped[list[Game]] = relationship(
+        back_populates="quiz", cascade="all, delete-orphan", order_by="Game.id"
+    )
+
+    def can_edit(self, user: User | None) -> bool:
+        if user is None:
+            return False
+        return user.id == self.owner_id or any(s.user_id == user.id for s in self.shares)
+
+    def is_owner(self, user: User | None) -> bool:
+        return user is not None and user.id == self.owner_id
+
+    @property
+    def question_count(self) -> int:
+        return sum(len(s.questions) for s in self.sections)
+
+    def active_game(self) -> Game | None:
+        for g in reversed(self.games):
+            if g.state != "finished":
+                return g
+        return None
+
+
+class QuizShare(db.Model):
+    __tablename__ = "quiz_shares"
+    __table_args__ = (UniqueConstraint("quiz_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    quiz_id: Mapped[int] = mapped_column(ForeignKey("quizzes.id", ondelete="CASCADE"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    quiz: Mapped[Quiz] = relationship(back_populates="shares")
+    user: Mapped[User] = relationship()
+
+
+class Section(db.Model):
+    __tablename__ = "sections"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    quiz_id: Mapped[int] = mapped_column(ForeignKey("quizzes.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    title: Mapped[str] = mapped_column(String(255), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    image: Mapped[str] = mapped_column(String(255), default="")
+
+    quiz: Mapped[Quiz] = relationship(back_populates="sections")
+    questions: Mapped[list[Question]] = relationship(
+        back_populates="section", cascade="all, delete-orphan", order_by="Question.position"
+    )
+
+
+class Question(db.Model):
+    __tablename__ = "questions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    section_id: Mapped[int] = mapped_column(ForeignKey("sections.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    type: Mapped[str] = mapped_column(String(32), default="single_choice")
+    text: Mapped[str] = mapped_column(Text, default="")
+    image: Mapped[str] = mapped_column(String(255), default="")
+    # None = use the quiz's default_time_limit.
+    time_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    points: Mapped[int] = mapped_column(Integer, default=1000)
+
+    section: Mapped[Section] = relationship(back_populates="questions")
+    options: Mapped[list[AnswerOption]] = relationship(
+        back_populates="question", cascade="all, delete-orphan", order_by="AnswerOption.position"
+    )
+    responses: Mapped[list[Response]] = relationship(
+        back_populates="question", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+    def effective_time_limit(self) -> int:
+        return self.time_limit or self.section.quiz.default_time_limit
+
+    def correct_option(self) -> AnswerOption | None:
+        return next((o for o in self.options if o.is_correct), None)
+
+
+class AnswerOption(db.Model):
+    __tablename__ = "answer_options"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    question_id: Mapped[int] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    text: Mapped[str] = mapped_column(Text, default="")
+    is_correct: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    question: Mapped[Question] = relationship(back_populates="options")
+
+
+GAME_STATES = ("lobby", "section_intro", "question", "reveal", "leaderboard", "finished")
+
+
+class Game(db.Model):
+    """One live run of a quiz."""
+
+    __tablename__ = "games"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    quiz_id: Mapped[int] = mapped_column(ForeignKey("quizzes.id", ondelete="CASCADE"), index=True)
+    host_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    state: Mapped[str] = mapped_column(String(20), default="lobby")
+    # Indexes into live.playable_sections(quiz) and that section's questions.
+    section_idx: Mapped[int] = mapped_column(Integer, default=-1)
+    question_idx: Mapped[int] = mapped_column(Integer, default=-1)
+    current_question_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    question_started_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    question_deadline_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    quiz: Mapped[Quiz] = relationship(back_populates="games")
+    host: Mapped[User | None] = relationship()
+    players: Mapped[list[Player]] = relationship(
+        back_populates="game", cascade="all, delete-orphan", order_by="Player.id"
+    )
+
+
+class Player(db.Model):
+    __tablename__ = "players"
+    __table_args__ = (UniqueConstraint("game_id", "name_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(32))
+    name_key: Mapped[str] = mapped_column(String(32))
+    token: Mapped[str] = mapped_column(String(64), unique=True, default=lambda: secrets.token_urlsafe(32))
+    score: Mapped[int] = mapped_column(Integer, default=0)
+    kicked: Mapped[bool] = mapped_column(Boolean, default=False)
+    joined_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    game: Mapped[Game] = relationship(back_populates="players")
+    responses: Mapped[list[Response]] = relationship(
+        back_populates="player", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class Response(db.Model):
+    __tablename__ = "responses"
+    __table_args__ = (UniqueConstraint("player_id", "question_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"))
+    question_id: Mapped[int] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), index=True)
+    option_id: Mapped[int | None] = mapped_column(
+        ForeignKey("answer_options.id", ondelete="SET NULL"), nullable=True
+    )
+    elapsed_ms: Mapped[int] = mapped_column(Integer, default=0)
+    correct: Mapped[bool] = mapped_column(Boolean, default=False)
+    points: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    player: Mapped[Player] = relationship(back_populates="responses")
+    question: Mapped[Question] = relationship(back_populates="responses")
+
+
+class CommonsImage(db.Model):
+    """Cached Commons imageinfo (thumbnail URL and attribution)."""
+
+    __tablename__ = "commons_images"
+
+    filename: Mapped[str] = mapped_column(String(255), primary_key=True)
+    exists: Mapped[bool] = mapped_column(Boolean, default=True)
+    thumb_url: Mapped[str] = mapped_column(String(1024), default="")
+    width: Mapped[int] = mapped_column(Integer, default=0)
+    height: Mapped[int] = mapped_column(Integer, default=0)
+    artist: Mapped[str] = mapped_column(String(512), default="")
+    license: Mapped[str] = mapped_column(String(128), default="")
+    descr_url: Mapped[str] = mapped_column(String(1024), default="")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
