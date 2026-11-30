@@ -176,3 +176,14 @@ def test_duplicate_and_delete(logged_in):
 def test_requires_login(client):
     assert client.post("/quiz/new").status_code == 302
     assert client.get("/api/quiz/1").status_code == 302
+
+
+def test_user_search_contains(client):
+    for name in ("Ana Petrović", "Banana", "Marijana", "ANAKIN", "Bob", "100%_sure"):
+        login(client, name)
+        client.post("/logout")
+    login(client, "Searcher")
+    assert client.get("/api/users?q=ana").json["users"] == ["ANAKIN", "Ana Petrović", "Banana", "Marijana"]
+    assert client.get("/api/users?q=sear").json["users"] == []  # not yourself
+    assert client.get("/api/users?q=%25").json["users"] == ["100%_sure"]  # LIKE wildcards are literal
+    assert client.get("/api/users?q=").json["users"] == []

@@ -44,16 +44,18 @@ def commons_lookup():
 @bp.get("/users")
 @login_required
 def users():
-    q = " ".join(request.args.get("q", "").replace("_", " ").split())
-    if len(q) < 1:
+    """Registered users whose name contains q (case-insensitive); prefix matches first."""
+    q = " ".join(request.args.get("q", "").replace("_", " ").split())[:255]
+    if not q:
         return jsonify(users=[])
+    starts = db.case((User.username.istartswith(q, autoescape=True), 0), else_=1)
     rows = (
         db.session.execute(
             db.select(User.username)
-            .where(User.username.like(q.replace("\\", "").replace("%", "").replace("_", "") + "%"))
+            .where(User.username.icontains(q, autoescape=True))
             .where(User.id != g.user.id)
-            .order_by(User.username)
-            .limit(10)
+            .order_by(starts, User.username)
+            .limit(20)
         )
         .scalars()
         .all()

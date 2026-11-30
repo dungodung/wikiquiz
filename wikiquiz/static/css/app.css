@@ -132,7 +132,14 @@ button.link { background: none; border: none; color: var(--accent); cursor: poin
 .lead { font-size: 1.15rem; max-width: 620px; margin: 0 auto 16px; }
 .join-box { margin-top: 24px; }
 .join-form { display: flex; gap: 8px; max-width: 360px; }
-.join-form input { text-transform: uppercase; letter-spacing: .1em; }
+.join-form input.code-input { text-transform: uppercase; letter-spacing: .1em; }
+.share-form { display: flex; gap: 8px; max-width: 480px; }
+.autocomplete { position: relative; flex: 1; }
+.suggestions { position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 10; list-style: none; margin: 0; padding: 4px 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--shadow); max-height: 280px; overflow: auto; }
+.suggestions li { padding: 6px 10px; cursor: pointer; }
+.suggestions li[aria-selected="true"], .suggestions li:hover { background: var(--surface-2); }
+.suggestions mark { background: none; color: inherit; font-weight: 700; }
 
 /* Quiz list */
 .quiz-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
