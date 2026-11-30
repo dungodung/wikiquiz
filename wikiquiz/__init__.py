@@ -39,10 +39,10 @@ def create_app(config_object=None) -> Flask:
     csrf.init_app(app)
 
     from . import auth
-    from .views import main
+    from .views import api, main, quizzes
 
     app.before_request(auth.load_current_user)
-    for bp in (auth.bp, main.bp):
+    for bp in (auth.bp, main.bp, quizzes.bp, api.bp):
         app.register_blueprint(bp)
 
     @app.context_processor
