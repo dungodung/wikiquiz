@@ -16,6 +16,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="btn btn-primary">+ New quiz</button>
       </form>
+      <a class="btn" href="{{ url_for('quizzes.import_gdoc') }}">Import from Google Docs</a>
     </div>
   </div>
   {% if not quizzes %}
@@ -34,6 +35,7 @@
           </p>
         </div>
         <div class="actions">
+          <a class="btn btn-small btn-primary" href="{{ url_for('host.host', quiz_id=q.id) }}">Host</a>
           <a class="btn btn-small" href="{{ url_for('quizzes.edit', quiz_id=q.id) }}">Edit</a>
           {% if q.owner_id == current_user.id %}
             <a class="btn btn-small" href="{{ url_for('quizzes.share', quiz_id=q.id) }}">Share</a>

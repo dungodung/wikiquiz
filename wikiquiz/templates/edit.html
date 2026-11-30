@@ -7,7 +7,7 @@
   {% if quiz.is_owner(current_user) %}
     <a class="btn btn-small" href="{{ url_for('quizzes.share', quiz_id=quiz.id) }}">Share</a>
   {% endif %}
-  {% block host_button %}{% endblock %}
+  <a class="btn btn-small btn-primary" href="{{ url_for('host.host', quiz_id=quiz.id) }}">Host ▶</a>
   <details id="problems" class="problems hidden" role="status"></details>
 </div>
 <div id="editor" data-quiz-id="{{ quiz.id }}"></div>

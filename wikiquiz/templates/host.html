@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Hosting: {{ quiz.title }} · WikiQuiz{% endblock %}
+{% block body_class %}host-body live-body{% endblock %}
+{% block main_class %}{% endblock %}
+{% block footer %}{% endblock %}
+{% block content %}
+<div class="host" id="host" data-game-id="{{ game.id }}" data-join-url="{{ join_url }}"
+     data-qr-url="{{ url_for('play.qr', code=quiz.join_code) }}" data-quiz-id="{{ quiz.id }}"
+     data-done-url="{{ url_for('host.host', quiz_id=quiz.id) }}">
+  <div class="host-stage" id="stage"><p class="muted" style="text-align:center">Connecting…</p></div>
+  <div class="host-controls">
+    <span class="info" id="info"></span>
+    <button class="btn" type="button" id="fullscreen-btn" title="Full screen">⛶</button>
+    <button class="btn btn-danger" type="button" id="end-btn">End quiz</button>
+    <button class="btn btn-primary btn-big" type="button" id="next-btn" disabled>…</button>
+  </div>
+</div>
+<div class="conn-banner hidden" id="conn">Reconnecting…</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/common.js', v=version) }}"></script>
+<script src="{{ url_for('static', filename='js/live.js', v=version) }}"></script>
+<script src="{{ url_for('static', filename='js/host.js', v=version) }}"></script>
+{% endblock %}

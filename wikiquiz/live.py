@@ -1,0 +1,552 @@
+"""Live game engine and Socket.IO handlers.
+
+The server is authoritative: all state lives in the ``games`` row (plus
+players/responses), every transition goes through this module, and after each
+change a full, role-specific snapshot is pushed to the host and to every
+connected player. Clients only render snapshots, so reconnecting is trivial.
+
+Rooms: ``g<id>-host`` (quizmaster screens) and ``p<player id>`` (one per player).
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections import defaultdict
+
+from flask import current_app, request, session
+from flask_socketio import join_room
+from sqlalchemy import func
+
+from . import commons
+from .extensions import db, socketio
+from .models import Game, Player, Question, Quiz, Response, User, utcnow
+from .scoring import points_for, rank_players
+
+GRACE_MS = 500
+LEADERBOARD_SIZE = 10
+PLAYER_COOKIE = "wq_p{}"
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def player_cookie_name(game_id: int) -> str:
+    return PLAYER_COOKIE.format(game_id)
+
+
+def room_host(game_id: int) -> str:
+    return f"g{game_id}-host"
+
+
+def room_player(player_id: int) -> str:
+    return f"p{player_id}"
+
+
+# --- in-process connection registry (single gunicorn worker) -------------------------
+
+class _Registry:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.game_locks: dict[int, threading.RLock] = {}
+        self.sids: dict[str, tuple[int, str, int | None]] = {}
+        self.online: dict[int, dict[int, int]] = defaultdict(lambda: defaultdict(int))
+        self.timers: set[tuple[int, int]] = set()
+
+    def game_lock(self, game_id: int) -> threading.RLock:
+        with self.lock:
+            return self.game_locks.setdefault(game_id, threading.RLock())
+
+    def add(self, sid: str, game_id: int, role: str, player_id: int | None = None):
+        with self.lock:
+            self.sids[sid] = (game_id, role, player_id)
+            if player_id is not None:
+                self.online[game_id][player_id] += 1
+
+    def remove(self, sid: str):
+        with self.lock:
+            entry = self.sids.pop(sid, None)
+            if entry and entry[2] is not None:
+                counts = self.online[entry[0]]
+                counts[entry[2]] -= 1
+                if counts[entry[2]] <= 0:
+                    del counts[entry[2]]
+            return entry
+
+    def get(self, sid: str):
+        with self.lock:
+            return self.sids.get(sid)
+
+    def online_players(self, game_id: int) -> set[int]:
+        with self.lock:
+            return set(self.online.get(game_id, {}))
+
+    def claim_timer(self, key: tuple[int, int]) -> bool:
+        with self.lock:
+            if key in self.timers:
+                return False
+            self.timers.add(key)
+            return True
+
+    def release_timer(self, key: tuple[int, int]):
+        with self.lock:
+            self.timers.discard(key)
+
+
+registry = _Registry()
+
+
+# --- quiz position helpers ---------------------------------------------------------
+
+def playable_sections(quiz: Quiz):
+    return [s for s in quiz.sections if s.questions]
+
+
+def _position(game: Game):
+    secs = playable_sections(game.quiz)
+    sec = secs[game.section_idx] if 0 <= game.section_idx < len(secs) else None
+    q = sec.questions[game.question_idx] if sec and 0 <= game.question_idx < len(sec.questions) else None
+    return secs, sec, q
+
+
+def load_game(game_id: int) -> Game | None:
+    return db.session.get(Game, game_id, populate_existing=True)
+
+
+def _player_ids(game: Game) -> list[int]:
+    return [p.id for p in game.players]
+
+
+# --- transitions (caller holds the game lock) -------------------------------------------
+
+def _enter_section(game: Game, sidx: int):
+    game.state = "section_intro"
+    game.section_idx = sidx
+    game.question_idx = -1
+    game.current_question_id = None
+    game.question_started_ms = game.question_deadline_ms = None
+
+
+def _start_question(game: Game, sidx: int, qidx: int):
+    secs = playable_sections(game.quiz)
+    q = secs[sidx].questions[qidx]
+    start = now_ms()
+    game.state = "question"
+    game.section_idx, game.question_idx = sidx, qidx
+    game.current_question_id = q.id
+    game.question_started_ms = start
+    game.question_deadline_ms = start + q.effective_time_limit() * 1000
+
+
+def _finish(game: Game):
+    game.state = "finished"
+    game.ended_at = utcnow()
+
+
+def advance(game: Game):
+    """The quizmaster's "next" button."""
+    secs, sec, _q = _position(game)
+    st = game.state
+    if st == "lobby":
+        if secs:
+            _enter_section(game, 0)
+        else:
+            _finish(game)
+    elif st == "section_intro":
+        if sec:
+            _start_question(game, game.section_idx, 0)
+        else:
+            _finish(game)
+    elif st == "question":
+        game.state = "reveal"
+    elif st == "reveal":
+        if sec and game.question_idx + 1 < len(sec.questions):
+            _start_question(game, game.section_idx, game.question_idx + 1)
+        else:
+            game.state = "leaderboard"
+    elif st == "leaderboard":
+        if game.section_idx + 1 < len(secs):
+            _enter_section(game, game.section_idx + 1)
+        else:
+            _finish(game)
+    db.session.commit()
+
+
+def close_question(game: Game) -> bool:
+    if game.state != "question":
+        return False
+    game.state = "reveal"
+    db.session.commit()
+    return True
+
+
+def end_game(game: Game):
+    if game.state != "finished":
+        _finish(game)
+        db.session.commit()
+
+
+def kick(game: Game, player_id: int) -> Player | None:
+    player = db.session.get(Player, player_id)
+    if player is None or player.game_id != game.id:
+        return None
+    player.kicked = True
+    db.session.commit()
+    return player
+
+
+def submit_answer(game: Game, player: Player, question_id, option_id) -> dict:
+    if player.kicked or player.game_id != game.id:
+        return {"ok": False, "error": "You are not in this game."}
+    if game.state != "question" or game.current_question_id != question_id:
+        return {"ok": False, "error": "This question is closed."}
+    t = now_ms()
+    if t > game.question_deadline_ms + GRACE_MS:
+        return {"ok": False, "error": "Time's up!"}
+    question = db.session.get(Question, question_id)
+    option = next((o for o in question.options if o.id == option_id), None)
+    if option is None:
+        return {"ok": False, "error": "Unknown answer."}
+    if db.session.execute(
+        db.select(Response.id).filter_by(player_id=player.id, question_id=question_id)
+    ).first():
+        return {"ok": False, "error": "You already answered."}
+    limit = game.question_deadline_ms - game.question_started_ms
+    elapsed = min(max(0, t - game.question_started_ms), limit)
+    pts = points_for(option.is_correct, elapsed, limit, question.points)
+    db.session.add(Response(player_id=player.id, question_id=question_id, option_id=option.id,
+                            elapsed_ms=elapsed, correct=option.is_correct, points=pts))
+    player.score += pts
+    db.session.commit()
+    return {"ok": True}
+
+
+def all_answered(game: Game) -> bool:
+    online = registry.online_players(game.id)
+    active = {p.id for p in game.players if not p.kicked and p.id in online}
+    if not active or game.current_question_id is None:
+        return False
+    answered = set(db.session.execute(
+        db.select(Response.player_id).where(
+            Response.question_id == game.current_question_id, Response.player_id.in_(_player_ids(game)))
+    ).scalars())
+    return active <= answered
+
+
+# --- timers ----------------------------------------------------------------------
+
+def ensure_timer(game: Game):
+    """Make sure the running question will be closed at its deadline (also after a restart)."""
+    if game.state != "question" or not current_app.config.get("WIKIQUIZ_TIMERS", True):
+        return
+    key = (game.id, game.current_question_id)
+    if not registry.claim_timer(key):
+        return
+    app = current_app._get_current_object()
+    socketio.start_background_task(_timer, app, game.id, game.current_question_id, game.question_deadline_ms)
+
+
+def _timer(app, game_id: int, question_id: int, deadline_ms: int):
+    try:
+        delay = (deadline_ms + GRACE_MS - now_ms()) / 1000
+        if delay > 0:
+            socketio.sleep(delay)
+        with app.app_context():
+            expire_question(game_id, question_id)
+    finally:
+        registry.release_timer((game_id, question_id))
+
+
+def expire_question(game_id: int, question_id: int):
+    with registry.game_lock(game_id):
+        game = load_game(game_id)
+        if game and game.state == "question" and game.current_question_id == question_id:
+            close_question(game)
+            broadcast(game)
+
+
+# --- snapshots ---------------------------------------------------------------------
+
+def _image(name: str):
+    # Cache only: images are warmed when the game is created; never block the live path on HTTP.
+    return commons.get_image(name, refresh=False) if name else None
+
+
+def ranking(game: Game):
+    players = [p for p in game.players if not p.kicked]
+    ids = [p.id for p in players]
+    times = {}
+    if ids:
+        times = dict(db.session.execute(
+            db.select(Response.player_id, func.sum(Response.elapsed_ms))
+            .where(Response.correct.is_(True), Response.player_id.in_(ids))
+            .group_by(Response.player_id)
+        ).all())
+    return rank_players((p.id, p.name, p.score, int(times.get(p.id) or 0)) for p in players)
+
+
+def base_snapshot(game: Game, ranked) -> dict:
+    secs, sec, q = _position(game)
+    d = {
+        "state": game.state,
+        "game_id": game.id,
+        "code": game.quiz.join_code,
+        "quiz": {"title": game.quiz.title, "description": game.quiz.description},
+        "server_now": now_ms(),
+        "section_count": len(secs),
+        "question_total": sum(len(s.questions) for s in secs),
+    }
+    if sec and game.state in ("section_intro", "question", "reveal", "leaderboard"):
+        d["section"] = {
+            "number": game.section_idx + 1,
+            "title": sec.title,
+            "description": sec.description,
+            "image": _image(sec.image),
+            "question_count": len(sec.questions),
+            "is_last": game.section_idx + 1 >= len(secs),
+        }
+    if q and game.state in ("question", "reveal"):
+        d["question"] = {
+            "id": q.id,
+            "number": sum(len(s.questions) for s in secs[: game.section_idx]) + game.question_idx + 1,
+            "number_in_section": game.question_idx + 1,
+            "text": q.text,
+            "image": _image(q.image),
+            "points": q.points,
+            "options": [{"id": o.id, "text": o.text} for o in q.options],
+            "started_ms": game.question_started_ms,
+            "deadline_ms": game.question_deadline_ms,
+        }
+        if game.state == "reveal":
+            counts = dict(db.session.execute(
+                db.select(Response.option_id, func.count(Response.id))
+                .where(Response.question_id == q.id, Response.player_id.in_(_player_ids(game)))
+                .group_by(Response.option_id)
+            ).all())
+            correct = q.correct_option()
+            d["reveal"] = {
+                "correct_option_id": correct.id if correct else None,
+                "counts": {str(k): v for k, v in counts.items() if k is not None},
+            }
+    if game.state in ("leaderboard", "finished"):
+        d["leaderboard"] = [
+            {"rank": r, "name": name, "score": score} for r, _pid, name, score in ranked[:LEADERBOARD_SIZE]
+        ]
+    return d
+
+
+NEXT_LABELS = {
+    "lobby": "Start quiz",
+    "section_intro": "Show first question",
+    "question": "Close question",
+}
+
+
+def host_snapshot(game: Game, base: dict) -> dict:
+    d = dict(base)
+    online = registry.online_players(game.id)
+    d["players"] = [
+        {"id": p.id, "name": p.name, "score": p.score, "online": p.id in online}
+        for p in game.players if not p.kicked
+    ]
+    secs, sec, q = _position(game)
+    if q and game.state in ("question", "reveal"):
+        d["answered"] = db.session.execute(
+            db.select(func.count(Response.id))
+            .where(Response.question_id == q.id, Response.player_id.in_(_player_ids(game)))
+        ).scalar()
+    if game.state == "reveal":
+        more = sec and game.question_idx + 1 < len(sec.questions)
+        d["next_label"] = "Next question" if more else "Show leaderboard"
+    elif game.state == "leaderboard":
+        d["next_label"] = "Next section" if game.section_idx + 1 < len(secs) else "Final results"
+    else:
+        d["next_label"] = NEXT_LABELS.get(game.state)
+    return d
+
+
+def player_snapshot(game: Game, base: dict, player: Player, ranked, response: Response | None) -> dict:
+    if player.kicked:
+        return {"state": "kicked", "game_id": game.id}
+    d = dict(base)
+    rank = next((r for r, pid, _n, _s in ranked if pid == player.id), None)
+    score = player.score
+    if game.state == "question":
+        # Don't leak whether the locked-in answer was right before the reveal.
+        rank = None
+        if response is not None:
+            score -= response.points
+    d["me"] = {"id": player.id, "name": player.name, "score": score, "rank": rank, "players": len(ranked)}
+    if response is not None and game.state in ("question", "reveal"):
+        mine = {"option_id": response.option_id}
+        if game.state == "reveal":
+            mine.update(correct=response.correct, points=response.points)
+        d["my_answer"] = mine
+    return d
+
+
+def _responses_for_current(game: Game) -> dict[int, Response]:
+    if game.state not in ("question", "reveal") or game.current_question_id is None:
+        return {}
+    rows = db.session.execute(
+        db.select(Response).where(
+            Response.question_id == game.current_question_id, Response.player_id.in_(_player_ids(game)))
+    ).scalars()
+    return {r.player_id: r for r in rows}
+
+
+def broadcast(game: Game):
+    """Push fresh snapshots to the host room and every connected player."""
+    ranked = ranking(game)
+    base = base_snapshot(game, ranked)
+    socketio.emit("state", host_snapshot(game, base), to=room_host(game.id))
+    responses = _responses_for_current(game)
+    online = registry.online_players(game.id)
+    for p in game.players:
+        if p.id in online:
+            socketio.emit("state", player_snapshot(game, base, p, ranked, responses.get(p.id)), to=room_player(p.id))
+
+
+def notify_host(game: Game):
+    ranked = ranking(game)
+    socketio.emit("state", host_snapshot(game, base_snapshot(game, ranked)), to=room_host(game.id))
+
+
+def _send_player(game: Game, player: Player):
+    ranked = ranking(game)
+    base = base_snapshot(game, ranked)
+    response = _responses_for_current(game).get(player.id)
+    socketio.emit("state", player_snapshot(game, base, player, ranked, response), to=room_player(player.id))
+
+
+# --- Socket.IO handlers ----------------------------------------------------------------
+
+def _int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def on_connect(auth=None):
+    auth = auth if isinstance(auth, dict) else {}
+    game_id = _int(auth.get("game_id"))
+    game = db.session.get(Game, game_id) if game_id else None
+    if game is None:
+        return False
+    role = auth.get("role")
+    if role == "host":
+        uid = session.get("user_id")
+        user = db.session.get(User, uid) if uid else None
+        if not game.quiz.can_edit(user):
+            return False
+        join_room(room_host(game.id))
+        registry.add(request.sid, game.id, "host")
+        ensure_timer(game)
+        notify_host(game)
+        return None
+    if role == "player":
+        token = request.cookies.get(player_cookie_name(game.id), "")
+        player = db.session.execute(db.select(Player).filter_by(token=token, game_id=game.id)).scalar_one_or_none() if token else None
+        if player is None:
+            return False
+        join_room(room_player(player.id))
+        registry.add(request.sid, game.id, "player", player.id)
+        ensure_timer(game)
+        _send_player(game, player)
+        notify_host(game)
+        return None
+    return False
+
+
+def on_disconnect(*_args):
+    entry = registry.remove(request.sid)
+    if entry and entry[1] == "player":
+        game = db.session.get(Game, entry[0])
+        if game:
+            notify_host(game)
+
+
+def _host_game():
+    entry = registry.get(request.sid)
+    if not entry or entry[1] != "host":
+        return None
+    return entry[0]
+
+
+def _host_action(action, data=None):
+    game_id = _host_game()
+    if game_id is None:
+        return {"ok": False, "error": "Not the quizmaster."}
+    with registry.game_lock(game_id):
+        game = load_game(game_id)
+        if game is None or game.state == "finished":
+            return {"ok": False, "error": "This game has ended."}
+        if action == "next":
+            expected = (data or {}).get("from")
+            if expected and expected != game.state:
+                # Double click / stale screen: ignore, just resync.
+                broadcast(game)
+                return {"ok": True}
+            advance(game)
+        elif action == "close":
+            close_question(game)
+        elif action == "end":
+            end_game(game)
+        elif action == "kick":
+            player = kick(game, _int((data or {}).get("player_id")))
+            if player:
+                socketio.emit("state", {"state": "kicked", "game_id": game.id}, to=room_player(player.id))
+        ensure_timer(game)
+        broadcast(game)
+    return {"ok": True}
+
+
+def on_host_next(data=None):
+    return _host_action("next", data)
+
+
+def on_host_close(data=None):
+    return _host_action("close", data)
+
+
+def on_host_end(data=None):
+    return _host_action("end", data)
+
+
+def on_host_kick(data=None):
+    return _host_action("kick", data)
+
+
+def on_player_answer(data=None):
+    entry = registry.get(request.sid)
+    if not entry or entry[1] != "player":
+        return {"ok": False, "error": "Not connected as a player."}
+    game_id, _role, player_id = entry
+    data = data if isinstance(data, dict) else {}
+    with registry.game_lock(game_id):
+        game = load_game(game_id)
+        player = db.session.get(Player, player_id, populate_existing=True)
+        if game is None or player is None:
+            return {"ok": False, "error": "Game not found."}
+        result = submit_answer(game, player, _int(data.get("question_id")), _int(data.get("option_id")))
+        if result["ok"]:
+            if all_answered(game):
+                close_question(game)
+                broadcast(game)
+            else:
+                _send_player(game, player)
+                notify_host(game)
+    return result
+
+
+def init_app(app):
+    # Registered per app (Flask-SocketIO only queues decorator handlers before init_app).
+    socketio.on_event("connect", on_connect)
+    socketio.on_event("disconnect", on_disconnect)
+    socketio.on_event("host:next", on_host_next)
+    socketio.on_event("host:close", on_host_close)
+    socketio.on_event("host:end", on_host_end)
+    socketio.on_event("host:kick", on_host_kick)
+    socketio.on_event("player:answer", on_player_answer)

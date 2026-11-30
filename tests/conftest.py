@@ -1,6 +1,6 @@
 import pytest
 
-from wikiquiz import create_app
+from wikiquiz import create_app, live
 from wikiquiz.config import TestConfig
 from wikiquiz.extensions import db as _db
 
@@ -8,6 +8,8 @@ from wikiquiz.extensions import db as _db
 @pytest.fixture
 def app():
     app = create_app(TestConfig)
+    # Connection registry is process-global; test DBs reuse ids.
+    live.registry = live._Registry()
     with app.app_context():
         _db.create_all()
         yield app
