@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Host: {{ quiz.title }} · WikiQuiz{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('quizzes.edit', quiz_id=quiz.id) }}">← Edit quiz</a></p>
+<section class="card">
+  <h1>{{ quiz.title or 'Untitled quiz' }}</h1>
+  <p class="muted">{{ quiz.question_count }} questions in {{ quiz.sections|selectattr('questions')|list|length }} sections ·
+    join code <strong>{{ quiz.join_code }}</strong></p>
+  {% if problems %}
+    <div class="problems"><strong>Fix these in the editor before hosting:</strong>
+      <ul>{% for p in problems %}<li>{{ p.text }}</li>{% endfor %}</ul></div>
+    <p><a class="btn" href="{{ url_for('quizzes.edit', quiz_id=quiz.id) }}">Open the editor</a></p>
+  {% else %}
+    <p>Opening the lobby shows the QR code and join link. Players can then join and wait for you to start.</p>
+    <form method="post" action="{{ url_for('host.new_game', quiz_id=quiz.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-primary btn-big">Open lobby</button>
+    </form>
+  {% endif %}
+</section>
+{% if past %}
+<section class="card" style="margin-top:16px">
+  <h2>Previous games</h2>
+  <ul class="user-list">
+    {% for gm in past %}
+      <li>
+        <span>{{ gm.created_at.strftime('%Y-%m-%d %H:%M') }} UTC · {{ gm.players|length }} players</span>
+        <a href="{{ url_for('host.results', game_id=gm.id) }}">Results</a>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

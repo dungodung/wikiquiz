@@ -11,6 +11,19 @@ A free, open-source live quiz platform for Wikimedians, running on
 - Quizzes can be built in the editor or imported from a Google Doc.
 - A quiz can be shared with other registered WikiQuiz users, who can then edit and host it.
 
+## Running a quiz
+
+1. Click **Host** on a quiz, then **Open lobby**. The screen shows a QR code, the join link (`/j/<code>`) and the code itself. Each quiz keeps the same link for every game.
+2. Players scan the code or open the link, enter a name and wait. They can also join after the quiz has started.
+3. Click **Start quiz**, then keep pressing the main button (or Space / → / a presentation clicker). The quiz goes through:
+   - an intro for each section
+   - each question with its countdown; it closes when time runs out, when every online player has answered, or when you click **Close question**
+   - the answer reveal with how many players chose each answer
+   - the top scorers after each section
+   - the final podium
+4. A correct answer earns between 100% (instant) and 50% (at the buzzer) of the question's points (1000 by default). Ties are broken by total time spent on correct answers.
+5. Results of past games are listed on the quiz's Host page.
+
 ## Local development
 
 ```bash

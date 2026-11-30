@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ quiz.title }} · WikiQuiz{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="5">{% endblock %}
+{% block content %}
+<section class="card join-card" style="text-align:center">
+  <h1>{{ quiz.title }}</h1>
+  <p>The quizmaster hasn't opened this quiz yet.</p>
+  <p class="muted small">This page refreshes by itself. Keep it open.</p>
+</section>
+{% endblock %}

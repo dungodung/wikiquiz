@@ -38,12 +38,13 @@ def create_app(config_object=None) -> Flask:
 
     csrf.init_app(app)
 
-    from . import auth
-    from .views import api, main, quizzes
+    from . import auth, live
+    from .views import api, host, main, play, quizzes
 
     app.before_request(auth.load_current_user)
-    for bp in (auth.bp, main.bp, quizzes.bp, api.bp):
+    for bp in (auth.bp, main.bp, quizzes.bp, api.bp, host.bp, play.bp):
         app.register_blueprint(bp)
+    live.init_app(app)
 
     @app.context_processor
     def _globals():

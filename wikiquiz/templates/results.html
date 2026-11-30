@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Results: {{ quiz.title }} · WikiQuiz{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('host.host', quiz_id=quiz.id) }}">← Back</a></p>
+<h1>{{ quiz.title }}</h1>
+<p class="muted">Game played {{ game.created_at.strftime('%Y-%m-%d %H:%M') }} UTC · {{ ranked|length }} players</p>
+<ol class="leaderboard">
+  {% for rank, pid, name, score in ranked %}
+    <li class="top-{{ rank }}"><span class="rank">{{ rank }}</span><span class="name">{{ name }}</span><span class="score">{{ score }}</span></li>
+  {% else %}
+    <li>No players.</li>
+  {% endfor %}
+</ol>
+{% endblock %}

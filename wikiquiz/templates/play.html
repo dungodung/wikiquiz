@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ quiz.title }} · WikiQuiz{% endblock %}
+{% block body_class %}live-body{% endblock %}
+{% block header %}{% endblock %}
+{% block footer %}{% endblock %}
+{% block main_class %}{% endblock %}
+{% block content %}
+<div class="play" id="play" data-game-id="{{ game.id }}">
+  <div class="play-top">
+    <span id="me-name">{{ player.name }}</span>
+    <span class="score" id="me-score">{{ player.score }} pts</span>
+  </div>
+  <div id="stage" class="stack"><p class="muted center">Connecting…</p></div>
+</div>
+<div class="conn-banner hidden" id="conn">Reconnecting…</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/common.js', v=version) }}"></script>
+<script src="{{ url_for('static', filename='js/live.js', v=version) }}"></script>
+<script src="{{ url_for('static', filename='js/play.js', v=version) }}"></script>
+{% endblock %}
