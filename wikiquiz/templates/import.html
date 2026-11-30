@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Import from Google Docs · WikiQuiz{% endblock %}
+{% block content %}
+<h1>Import from Google Docs</h1>
+<section class="card">
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Google Docs link
+      <input name="url" type="url" value="{{ url }}" placeholder="https://docs.google.com/document/d/…/edit" required>
+    </label>
+    <div class="actions"><button class="btn btn-primary" name="action" value="preview">Preview</button></div>
+  </form>
+  <details class="more" {% if not result %}open{% endif %}>
+    <summary>How should the document look?</summary>
+    <ul>
+      <li>Share it as <strong>“Anyone with the link” → Viewer</strong>.</li>
+      <li>A paragraph in the <strong>Title</strong> style is the quiz title. A <strong>Subtitle</strong> becomes the description.</li>
+      <li>Each <strong>Heading 1</strong> starts a new section.</li>
+      <li>Each question is a numbered list item. Its answers are the indented items (second list level) below it.</li>
+      <li>Make the correct answer <strong>bold</strong>.</li>
+      <li>To add an image, put a Commons file (<code>File:Example.jpg</code>) or a Commons link on its own line
+        below a heading or question. Images pasted into the document are not imported.</li>
+    </ul>
+  </details>
+</section>
+
+{% if result %}
+<section class="card import-preview" style="margin-top:16px">
+  <div class="page-head">
+    <h2>{{ result.data.title }}</h2>
+    <form method="post" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="url" value="{{ url }}">
+      <button class="btn btn-primary" name="action" value="create">Create quiz</button>
+    </form>
+  </div>
+  {% set nq = namespace(n=0) %}
+  {% for s in result.data.sections %}{% set nq.n = nq.n + s.questions|length %}{% endfor %}
+  <p class="muted">{{ result.data.sections|length }} sections · {{ nq.n }} questions</p>
+  {% if result.warnings %}
+    <div class="flash flash-warning"><ul>{% for w in result.warnings %}<li>{{ w }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  {% if problems %}
+    <div class="problems"><strong>{{ problems|length }} problem{{ '' if problems|length == 1 else 's' }}</strong>
+      (you can still import and fix them in the editor):
+      <ul>{% for p in problems %}<li>{{ p.text }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  {% set qn = namespace(n=0) %}
+  {% for s in result.data.sections %}
+    <div class="section-block">
+      <h3>{{ s.title }}{% if s.image %} <span class="muted small">🖼 {{ s.image }}</span>{% endif %}</h3>
+      {% if s.description %}<p class="muted">{{ s.description }}</p>{% endif %}
+      <ol start="{{ qn.n + 1 }}">
+      {% for q in s.questions %}{% set qn.n = qn.n + 1 %}
+        <li>{{ q.text }}{% if q.image %} <span class="muted small">🖼 {{ q.image }}</span>{% endif %}
+          <ul>
+          {% for o in q.options %}<li class="{{ 'correct' if o.correct }}">{{ o.text }}{% if o.correct %} ✔{% endif %}</li>{% endfor %}
+          </ul>
+        </li>
+      {% endfor %}
+      </ol>
+    </div>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

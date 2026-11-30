@@ -16,6 +16,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="btn btn-primary">+ New quiz</button>
       </form>
+      <a class="btn" href="{{ url_for('quizzes.import_gdoc') }}">Import from Google Docs</a>
     </div>
   </div>
   {% if not quizzes %}

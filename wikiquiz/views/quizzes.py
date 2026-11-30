@@ -1,6 +1,6 @@
-from flask import Blueprint, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, current_app, flash, g, redirect, render_template, request, url_for
 
-from .. import quizdata
+from .. import commons, quizdata
 from ..auth import login_required
 from ..extensions import db
 from ..models import Quiz, QuizShare, User
@@ -85,3 +85,26 @@ def unshare(quiz_id, user_id):
     db.session.commit()
     flash("Sharing removed.", "success")
     return redirect(url_for("quizzes.share", quiz_id=quiz.id))
+
+
+@bp.route("/import", methods=["GET", "POST"])
+@login_required
+def import_gdoc():
+    from ..gdoc_import import ImportFailed, fetch_doc_html, parse_gdoc_html
+
+    url = request.form.get("url", "").strip() if request.method == "POST" else ""
+    if request.method == "GET" or not url:
+        return render_template("import.html", url=url, result=None)
+    try:
+        html = fetch_doc_html(url, current_app.config["WIKIQUIZ_USER_AGENT"])
+        result = parse_gdoc_html(html)
+    except ImportFailed as e:
+        flash(str(e), "error")
+        return render_template("import.html", url=url, result=None)
+    problems = quizdata.problems(result.data)
+    if request.form.get("action") == "create":
+        quiz = create_quiz(g.user, result.data)
+        commons.warm_cache(quizdata.image_names(result.data))
+        flash(f"Imported “{quiz.title}” with {quiz.question_count} questions.", "success")
+        return redirect(url_for("quizzes.edit", quiz_id=quiz.id))
+    return render_template("import.html", url=url, result=result, problems=problems)
