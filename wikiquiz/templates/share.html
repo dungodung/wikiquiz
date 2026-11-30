@@ -6,10 +6,14 @@
   <h1>Share “{{ quiz.title or 'Untitled quiz' }}”</h1>
   <p class="muted">People you share with can edit and host this quiz. Only you can delete it or change who it's shared with.
     You can share only with people who have logged in to WikiQuiz at least once.</p>
-  <form method="post" class="join-form" autocomplete="off">
+  <form method="post" class="share-form" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input name="username" list="user-suggestions" placeholder="Wikimedia username" aria-label="Username" required id="share-user">
-    <datalist id="user-suggestions"></datalist>
+    <div class="autocomplete">
+      <input name="username" placeholder="Wikimedia username" aria-label="Username" required id="share-user"
+             role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="user-suggestions"
+             autocapitalize="off" spellcheck="false">
+      <ul id="user-suggestions" class="suggestions" role="listbox" hidden></ul>
+    </div>
     <button class="btn btn-primary">Share</button>
   </form>
   {% if quiz.shares %}
@@ -34,18 +38,56 @@
 (function () {
   const input = document.getElementById('share-user');
   const list = document.getElementById('user-suggestions');
-  let timer;
+  const url = '{{ url_for("api.users") }}';
+  let items = [], active = -1, timer, seq = 0;
+
+  function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; }
+  function highlight(name, q) {
+    const li = document.createElement('li');
+    const i = name.toLowerCase().indexOf(q.toLowerCase());
+    if (i < 0 || !q) { li.textContent = name; return li; }
+    const mark = document.createElement('mark');
+    mark.textContent = name.slice(i, i + q.length);
+    li.append(name.slice(0, i), mark, name.slice(i + q.length));
+    return li;
+  }
+  function render(q) {
+    list.replaceChildren(...items.map((name, i) => {
+      const li = highlight(name, q);
+      li.id = 'user-opt-' + i;
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', i === active ? 'true' : 'false');
+      li.addEventListener('mousedown', e => { e.preventDefault(); choose(i); });
+      return li;
+    }));
+    list.hidden = items.length === 0;
+    input.setAttribute('aria-expanded', items.length ? 'true' : 'false');
+    if (active >= 0) input.setAttribute('aria-activedescendant', 'user-opt-' + active);
+    else input.removeAttribute('aria-activedescendant');
+  }
+  function choose(i) { input.value = items[i]; close(); input.focus(); }
+
   input.addEventListener('input', () => {
     clearTimeout(timer);
+    const q = input.value.trim();
+    if (!q) { items = []; close(); return; }
     timer = setTimeout(async () => {
-      const q = input.value.trim();
-      if (!q) return;
-      const resp = await fetch('{{ url_for("api.users") }}?q=' + encodeURIComponent(q));
-      if (!resp.ok) return;
-      const data = await resp.json();
-      list.replaceChildren(...data.users.map(u => Object.assign(document.createElement('option'), { value: u })));
-    }, 200);
+      const mine = ++seq;
+      const resp = await fetch(url + '?q=' + encodeURIComponent(q));
+      if (!resp.ok || mine !== seq) return;
+      items = (await resp.json()).users;
+      active = -1;
+      render(q);
+    }, 150);
   });
+  input.addEventListener('keydown', e => {
+    if (list.hidden) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % items.length; render(input.value.trim()); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + items.length) % items.length; render(input.value.trim()); }
+    else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(active); }
+    else if (e.key === 'Escape') { close(); }
+  });
+  input.addEventListener('blur', () => setTimeout(close, 100));
 })();
 </script>
 {% endblock %}
