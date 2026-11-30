@@ -11,6 +11,12 @@
 {% else %}
   <div class="page-head">
     <h1>My quizzes</h1>
+    <div class="actions">
+      <form method="post" action="{{ url_for('quizzes.new') }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-primary">+ New quiz</button>
+      </form>
+    </div>
   </div>
   {% if not quizzes %}
     <p class="empty">You have no quizzes yet.</p>
@@ -26,6 +32,23 @@
             {% if q.owner_id != current_user.id %} · shared by {{ q.owner.username }}{% endif %}
             {% if q.active_game() %} · <strong class="live-badge">live now</strong>{% endif %}
           </p>
+        </div>
+        <div class="actions">
+          <a class="btn btn-small" href="{{ url_for('quizzes.edit', quiz_id=q.id) }}">Edit</a>
+          {% if q.owner_id == current_user.id %}
+            <a class="btn btn-small" href="{{ url_for('quizzes.share', quiz_id=q.id) }}">Share</a>
+          {% endif %}
+          <form method="post" action="{{ url_for('quizzes.duplicate', quiz_id=q.id) }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-small">Duplicate</button>
+          </form>
+          {% if q.owner_id == current_user.id %}
+            <form method="post" action="{{ url_for('quizzes.delete', quiz_id=q.id) }}" class="inline"
+                  onsubmit="return confirm('Delete this quiz and all its results? This cannot be undone.')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-small btn-danger">Delete</button>
+            </form>
+          {% endif %}
         </div>
       </li>
     {% endfor %}

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Share: {{ quiz.title }} · WikiQuiz{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('quizzes.edit', quiz_id=quiz.id) }}">← Back to the quiz</a></p>
+<section class="card">
+  <h1>Share “{{ quiz.title or 'Untitled quiz' }}”</h1>
+  <p class="muted">People you share with can edit and host this quiz. Only you can delete it or change who it's shared with.
+    You can share only with people who have logged in to WikiQuiz at least once.</p>
+  <form method="post" class="join-form" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input name="username" list="user-suggestions" placeholder="Wikimedia username" aria-label="Username" required id="share-user">
+    <datalist id="user-suggestions"></datalist>
+    <button class="btn btn-primary">Share</button>
+  </form>
+  {% if quiz.shares %}
+    <ul class="user-list">
+      {% for s in quiz.shares %}
+        <li>
+          <span>{{ s.user.username }}</span>
+          <form method="post" action="{{ url_for('quizzes.unshare', quiz_id=quiz.id, user_id=s.user_id) }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-small btn-danger">Remove</button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty">Not shared with anyone yet.</p>
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const input = document.getElementById('share-user');
+  const list = document.getElementById('user-suggestions');
+  let timer;
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const q = input.value.trim();
+      if (!q) return;
+      const resp = await fetch('{{ url_for("api.users") }}?q=' + encodeURIComponent(q));
+      if (!resp.ok) return;
+      const data = await resp.json();
+      list.replaceChildren(...data.users.map(u => Object.assign(document.createElement('option'), { value: u })));
+    }, 200);
+  });
+})();
+</script>
+{% endblock %}
