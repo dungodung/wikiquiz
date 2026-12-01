@@ -17,6 +17,9 @@
   let stopTimer = () => {};
   let busy = false;
 
+  const music = WQ.music.init(document.getElementById('music-btn'),
+    document.getElementById('music-volume'), document.getElementById('music-credit'));
+
   const socket = L.connect({ role: 'host', game_id: gameId }, s => { current = s; render(s); });
 
   function act(event, data) {
@@ -67,6 +70,7 @@
 
   function render(s) {
     updateControls(s);
+    music.duck(s.state === 'question');
     const key = [s.state, s.section && s.section.number, s.question && s.question.id].join('|');
     if (key === renderedKey) { updateDynamic(s); return; }
     renderedKey = key;

@@ -233,7 +233,10 @@ button.answer:disabled { cursor: default; }
 .host-stage { flex: 1; padding: 24px clamp(16px, 4vw, 64px); display: flex; flex-direction: column; gap: 20px; justify-content: center; }
 .host-controls { position: sticky; bottom: 0; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
   padding: 10px 16px; background: var(--surface); border-top: 1px solid var(--border); }
-.host-controls .info { margin-right: auto; color: var(--muted); }
+.host-controls .info { color: var(--muted); }
+.host-controls .music-credit { margin-right: auto; color: var(--muted); font-size: .8rem; min-width: 0; }
+.host-controls .music-credit a { color: inherit; }
+.host-controls #music-volume { width: 90px; accent-color: var(--accent, currentColor); }
 .host .eyebrow { text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 700; font-size: clamp(.85rem, 1.4vw, 1.1rem); }
 .host h1.big { font-size: clamp(1.8rem, 4.2vw, 3.6rem); text-align: center; }
 .host .question-text { font-size: clamp(1.5rem, 3.4vw, 3rem); font-weight: 600; text-align: center; margin: 0; }

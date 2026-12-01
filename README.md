@@ -23,6 +23,7 @@ A free, open-source live quiz platform for Wikimedians, running on
    - the final podium
 4. A correct answer earns between 100% (instant) and 50% (at the buzzer) of the question's points (1000 by default). Ties are broken by total time spent on correct answers.
 5. Results of past games are listed on the quiz's Host page.
+6. The host screen plays quiet background music, turned down while a question is on screen. The **♪ Music** button and slider in the bottom bar turn it off or change the volume, and the setting is remembered in the browser. Browsers block sound until the page is clicked, so the music starts on your first click. The tracks are by Kevin MacLeod (CC BY 3.0) and stream from Wikimedia Commons, and the playing track is credited on screen. Change the list in `wikiquiz/static/js/music.js`.
 
 ## Local development
 
