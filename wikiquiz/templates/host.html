@@ -10,6 +10,9 @@
   <div class="host-stage" id="stage"><p class="muted" style="text-align:center">Connecting…</p></div>
   <div class="host-controls">
     <span class="info" id="info"></span>
+    <span class="music-credit" id="music-credit"></span>
+    <button class="btn" type="button" id="music-btn" aria-pressed="false">♪ Music</button>
+    <input type="range" id="music-volume" min="0" max="1" step="0.05" aria-label="Music volume" title="Music volume">
     <button class="btn" type="button" id="fullscreen-btn" title="Full screen">⛶</button>
     <button class="btn btn-danger" type="button" id="end-btn">End quiz</button>
     <button class="btn btn-primary btn-big" type="button" id="next-btn" disabled>…</button>
@@ -21,5 +24,6 @@
 <script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/common.js', v=version) }}"></script>
 <script src="{{ url_for('static', filename='js/live.js', v=version) }}"></script>
+<script src="{{ url_for('static', filename='js/music.js', v=version) }}"></script>
 <script src="{{ url_for('static', filename='js/host.js', v=version) }}"></script>
 {% endblock %}
