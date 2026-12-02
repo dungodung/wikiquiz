@@ -16,6 +16,12 @@
   let renderedKey = null;
   let stopTimer = () => {};
   let busy = false;
+  // Short pause after every step so a double click / double key press can't skip a screen
+  // (e.g. jump past the answer reveal).
+  const COOLDOWN_MS = 900;
+  let coolUntil = 0;
+  const qrBtn = document.getElementById('qr-btn');
+  const qrDialog = document.getElementById('qr-dialog');
 
   const music = WQ.music.init(document.getElementById('music-btn'),
     document.getElementById('music-volume'), document.getElementById('music-credit'));
@@ -34,7 +40,11 @@
     });
   }
 
-  nextBtn.addEventListener('click', () => current && act('host:next', { from: current.state }));
+  nextBtn.addEventListener('click', () => {
+    if (current && Date.now() >= coolUntil) act('host:next', { from: current.state });
+  });
+  qrBtn.addEventListener('click', () => qrDialog.showModal());
+  qrDialog.addEventListener('click', e => { if (e.target === qrDialog) qrDialog.close(); }); // backdrop
   endBtn.addEventListener('click', () => {
     if (confirm('End the quiz now? Final results will be shown.')) act('host:end');
   });
@@ -42,13 +52,14 @@
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen().catch(() => {});
   });
-  // Presentation clickers send PageDown/ArrowRight/Space.
+  // Presentation clickers send PageDown/ArrowRight/Space. While players are answering
+  // they do nothing: ending the answer time early takes a deliberate click on the button.
   document.addEventListener('keydown', e => {
-    if (e.target.closest('input, textarea, button')) return;
-    if (['PageDown', 'ArrowRight', ' '].includes(e.key) && current && current.next_label && !nextBtn.disabled) {
-      e.preventDefault();
-      nextBtn.click();
-    }
+    if (!['PageDown', 'ArrowRight', ' '].includes(e.key)) return;
+    if (e.target.closest('input, textarea, select') || qrDialog.open) return;
+    e.preventDefault(); // also stops Space from "clicking" a focused button
+    if (e.repeat || !current || current.state === 'question') return;
+    if (current.next_label && !nextBtn.disabled) nextBtn.click();
   });
 
   function updateControls(s) {
@@ -58,10 +69,12 @@
     if (s.state === 'finished') {
       nextBtn.classList.add('hidden');
       endBtn.classList.add('hidden');
+      qrBtn.classList.add('hidden');
       return;
     }
     nextBtn.textContent = s.next_label || '…';
-    nextBtn.disabled = busy || !s.next_label;
+    nextBtn.disabled = busy || !s.next_label || Date.now() < coolUntil;
+    qrBtn.classList.toggle('hidden', s.state === 'lobby');
   }
 
   function sectionLabel(s) {
@@ -69,9 +82,13 @@
   }
 
   function render(s) {
+    const key = [s.state, s.section && s.section.number, s.question && s.question.id].join('|');
+    if (key !== renderedKey && renderedKey !== null) {
+      coolUntil = Date.now() + COOLDOWN_MS;
+      setTimeout(() => current && updateControls(current), COOLDOWN_MS + 20);
+    }
     updateControls(s);
     music.duck(s.state === 'question');
-    const key = [s.state, s.section && s.section.number, s.question && s.question.id].join('|');
     if (key === renderedKey) { updateDynamic(s); return; }
     renderedKey = key;
     stopTimer();
@@ -154,18 +171,20 @@
     if (!reveal) stopTimer = L.countdown(q.started_ms, q.deadline_ms, timerText, bar);
     const counts = reveal ? s.reveal.counts : null;
     const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : 0;
+    const figure = commonsFigure(q.image, '');
     return [
       el('div', { class: 'q-top' },
         el('div', { class: 'eyebrow' }, `Question ${q.number} of ${s.question_total} · ${sectionLabel(s)}`),
         reveal ? el('div', { class: 'eyebrow' }, 'Answers') : timerText),
       reveal ? null : bar,
       el('p', { class: 'question-text' }, q.text),
-      commonsFigure(q.image, ''),
-      el('div', { class: 'answer-grid' }, q.options.map((o, i) => L.answerTile(o, i, reveal ? {
-        count: counts[o.id] || 0, total,
-        correct: o.id === s.reveal.correct_option_id,
-        dim: o.id !== s.reveal.correct_option_id,
-      } : {}))),
+      el('div', { class: 'q-body' + (figure ? ' has-image' : '') },
+        figure,
+        el('div', { class: 'answer-grid' }, q.options.map((o, i) => L.answerTile(o, i, reveal ? {
+          count: counts[o.id] || 0, total,
+          correct: o.id === s.reveal.correct_option_id,
+          dim: o.id !== s.reveal.correct_option_id,
+        } : {})))),
       el('p', { class: 'muted', style: 'text-align:center', id: 'answered' }),
     ];
   }

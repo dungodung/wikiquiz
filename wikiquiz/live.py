@@ -339,7 +339,7 @@ def base_snapshot(game: Game, ranked) -> dict:
 NEXT_LABELS = {
     "lobby": "Start quiz",
     "section_intro": "Show first question",
-    "question": "Close question",
+    "question": "End answering",
 }
 
 
