@@ -5,14 +5,14 @@
 {% block footer %}{% endblock %}
 {% block main_class %}{% endblock %}
 {% block content %}
-<div class="play" id="play" data-game-id="{{ game.id }}">
+<div class="play" id="play" data-game-id="{{ game.id }}" data-content-lang="{{ quiz.language }}">
   <div class="play-top">
     <span id="me-name">{{ player.name }}</span>
-    <span class="score" id="me-score">{{ player.score }} pts</span>
+    <span class="score" id="me-score">{{ _n('{n} pt', '{n} pts', player.score) }}</span>
   </div>
-  <div id="stage" class="stack"><p class="muted center">Connecting…</p></div>
+  <div id="stage" class="stack"><p class="muted center">{{ _('Connecting…') }}</p></div>
 </div>
-<div class="conn-banner hidden" id="conn">Reconnecting…</div>
+<div class="conn-banner hidden" id="conn">{{ _('Reconnecting…') }}</div>
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>

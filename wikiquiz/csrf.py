@@ -5,6 +5,8 @@ import secrets
 
 from flask import abort, current_app, request, session
 
+from .i18n import _
+
 UNSAFE = ("POST", "PUT", "PATCH", "DELETE")
 
 
@@ -23,6 +25,6 @@ def init_app(app):
         sent = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token") or ""
         expected = session.get("_csrf", "")
         if not expected or not hmac.compare_digest(sent, expected):
-            abort(400, description="Invalid or missing CSRF token. Reload the page and try again.")
+            abort(400, description=_("Invalid or missing CSRF token. Reload the page and try again."))
 
     app.jinja_env.globals["csrf_token"] = get_token

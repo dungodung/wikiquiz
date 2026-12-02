@@ -27,8 +27,28 @@
   --opt-7: #5a6b28;
   color-scheme: light;
 }
+/* Dark theme: chosen in the preferences, or following the device when the preference is "auto". */
+:root[data-theme="dark"] {
+  --bg: #101418;
+  --surface: #1b2128;
+  --surface-2: #27303a;
+  --text: #eaecf0;
+  --muted: #a2a9b1;
+  --border: #3a4552;
+  --accent: #6d8af2;
+  --accent-hover: #8ea5f5;
+  --accent-text: #0b0f14;
+  --good: #3fc49f;
+  --good-bg: #0f3a30;
+  --bad: #f06b6b;
+  --bad-bg: #4a1c1c;
+  --warn-bg: #3d2f12;
+  --warn: #f0b850;
+  --shadow: 0 1px 3px rgba(0, 0, 0, .5);
+  color-scheme: dark;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #101418;
     --surface: #1b2128;
     --surface-2: #27303a;
@@ -80,7 +100,8 @@ img { max-width: 100%; }
 .brand { display: flex; align-items: center; gap: 8px; text-decoration: none; color: var(--text);
   font-family: Georgia, serif; font-size: 1.35rem; }
 .site-nav { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.site-nav .who { color: var(--muted); font-size: .9rem; }
+.site-nav .who { color: var(--muted); font-size: .9rem; text-decoration: none; }
+.site-nav .who:hover { color: var(--text); text-decoration: underline; }
 .site-footer { padding: 16px; text-align: center; color: var(--muted); font-size: .85rem; }
 .page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .page-head h1 { margin: 0; }
@@ -125,6 +146,11 @@ button.link { background: none; border: none; color: var(--accent); cursor: poin
 .icon-btn { background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; color: var(--muted);
   padding: 4px 8px; font-size: 1rem; line-height: 1; }
 .icon-btn:hover { border-color: var(--border); color: var(--text); }
+fieldset.choice { border: none; padding: 0; margin: 0; display: flex; gap: 6px 18px; flex-wrap: wrap; }
+fieldset.choice legend { font-weight: 600; font-size: .9rem; padding: 0; margin-bottom: 4px; width: 100%; }
+label.radio { display: inline-flex; gap: 6px; align-items: center; font-weight: 400; font-size: 1rem; cursor: pointer; }
+label.radio input { width: auto; margin: 0; accent-color: var(--accent); }
+label > .muted.small { display: block; font-weight: 400; margin-top: 4px; }
 
 /* Landing */
 .hero { text-align: center; padding: 32px 0 16px; }

@@ -2,6 +2,7 @@ from flask import abort, g
 
 from ..codes import new_join_code
 from ..extensions import db
+from ..i18n import _
 from ..models import Quiz
 
 
@@ -11,7 +12,7 @@ def get_quiz(quiz_id: int, *, owner: bool = False) -> Quiz:
     if quiz is None or not quiz.can_edit(g.get("user")):
         abort(404)
     if owner and not quiz.is_owner(g.user):
-        abort(403, description="Only the quiz owner can do that.")
+        abort(403, description=_("Only the quiz owner can do that."))
     return quiz
 
 

@@ -45,6 +45,9 @@ class User(db.Model):
     username: Mapped[str] = mapped_column(String(255), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_login_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    # Interface preferences (see i18n.LANGUAGES and i18n.THEMES).
+    language: Mapped[str] = mapped_column(String(16), default="en", server_default="en")
+    theme: Mapped[str] = mapped_column(String(8), default="auto", server_default="auto")
 
     quizzes: Mapped[list[Quiz]] = relationship(back_populates="owner", cascade="all, delete-orphan")
 
@@ -58,6 +61,9 @@ class Quiz(db.Model):
     description: Mapped[str] = mapped_column(Text, default="")
     join_code: Mapped[str] = mapped_column(String(16), unique=True)
     default_time_limit: Mapped[int] = mapped_column(Integer, default=20)
+    # Language the quiz is written in (i18n.QUIZ_LANGUAGES). If WikiQuiz has an
+    # interface in that language, players and the projector screen use it.
+    language: Mapped[str] = mapped_column(String(16), default="en", server_default="en")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
@@ -81,6 +87,12 @@ class Quiz(db.Model):
     @property
     def question_count(self) -> int:
         return sum(len(s.questions) for s in self.sections)
+
+    @property
+    def ui_language(self) -> str:
+        from .i18n import normalize
+
+        return normalize(self.language)
 
     def active_game(self) -> Game | None:
         for g in reversed(self.games):

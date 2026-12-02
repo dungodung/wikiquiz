@@ -1,7 +1,7 @@
 /* Shared helpers for the live host and player screens. */
 (function () {
   'use strict';
-  const { el } = window.WQ;
+  const { el, t } = window.WQ;
   let clockOffset = 0; // serverNow - Date.now()
 
   function serverNow() { return Date.now() + clockOffset; }
@@ -44,7 +44,7 @@
   function timerBar() { return el('div', { class: 'timer-bar' }, el('div', { style: 'width:100%' })); }
 
   function leaderboard(rows, highlightName) {
-    if (!rows || !rows.length) return el('p', { class: 'muted center' }, 'No scores yet.');
+    if (!rows || !rows.length) return el('p', { class: 'muted center' }, t('No scores yet.'));
     return el('ol', { class: 'leaderboard' }, rows.map(r =>
       el('li', { class: `top-${r.rank}` + (r.name === highlightName ? ' me' : '') },
         el('span', { class: 'rank' }, r.rank),

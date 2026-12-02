@@ -1,6 +1,9 @@
-from flask import Blueprint, g, render_template
+from flask import Blueprint, flash, g, redirect, render_template, request, url_for
 
+from .. import i18n
+from ..auth import login_required
 from ..extensions import db
+from ..i18n import _
 from ..models import Quiz, QuizShare
 
 bp = Blueprint("main", __name__)
@@ -21,6 +24,22 @@ def index():
             .all()
         )
     return render_template("index.html", quizzes=quizzes)
+
+
+@bp.route("/preferences", methods=["GET", "POST"])
+@login_required
+def preferences():
+    if request.method == "POST":
+        lang = request.form.get("language", "")
+        theme = request.form.get("theme", "")
+        if lang in i18n.LANGUAGES:
+            g.user.language = g.lang = lang
+        if theme in i18n.THEMES:
+            g.user.theme = g.theme = theme
+        db.session.commit()
+        flash(_("Preferences saved."), "success")
+        return redirect(url_for("main.preferences"))
+    return render_template("preferences.html")
 
 
 @bp.route("/healthz")

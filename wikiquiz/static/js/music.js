@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  const { el } = WQ;
+  const { el, t } = WQ;
 
   const UPLOAD = 'https://upload.wikimedia.org/wikipedia/commons/';
   const ARTIST = 'Kevin MacLeod (incompetech.com)';
@@ -60,11 +60,13 @@
     }
 
     function showCredit() {
-      const t = TRACKS[idx];
+      const track = TRACKS[idx];
       creditEl.replaceChildren(prefs.on ? el('span', {}, '♪ ',
-        el('a', { href: t.page, target: '_blank', rel: 'noopener' }, `“${t.title}”`),
+        el('a', { href: track.page, target: '_blank', rel: 'noopener' }, `“${track.title}”`),
         ` · ${ARTIST} · ${LICENSE}`) : '');
-      creditEl.title = prefs.on ? `${t.title} by ${ARTIST}, ${LICENSE}, via Wikimedia Commons` : '';
+      creditEl.title = prefs.on
+        ? t('“{title}” by {artist}, {license}, via Wikimedia Commons', { title: track.title, artist: ARTIST, license: LICENSE })
+        : '';
     }
 
     function setTrack(i) {
@@ -116,14 +118,14 @@
       const playing = !audio.paused;
       toggleBtn.setAttribute('aria-pressed', String(prefs.on && playing));
       if (!prefs.on) {
-        toggleBtn.textContent = '♪ Music off';
-        toggleBtn.title = 'Turn background music on';
+        toggleBtn.textContent = '♪ ' + t('Music off');
+        toggleBtn.title = t('Turn background music on');
       } else if (playing) {
-        toggleBtn.textContent = '♪ Music on';
-        toggleBtn.title = 'Turn background music off';
+        toggleBtn.textContent = '♪ ' + t('Music on');
+        toggleBtn.title = t('Turn background music off');
       } else {
-        toggleBtn.textContent = '▶ Start music';
-        toggleBtn.title = 'The browser is waiting for a click before it plays sound';
+        toggleBtn.textContent = '▶ ' + t('Start music');
+        toggleBtn.title = t('The browser is waiting for a click before it plays sound');
       }
       volumeInput.hidden = !prefs.on;
     }

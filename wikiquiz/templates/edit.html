@@ -1,17 +1,18 @@
 {% extends "base.html" %}
-{% block title %}Edit: {{ quiz.title or 'Untitled quiz' }} · WikiQuiz{% endblock %}
+{% block title %}{{ _('Edit: {title}', title=quiz.title or _('Untitled quiz')) }} · WikiQuiz{% endblock %}
 {% block content %}
 <div class="editor-toolbar">
-  <span id="save-status" class="save-status" aria-live="polite">All changes saved</span>
-  <button id="save-btn" class="btn btn-small" type="button" title="Ctrl+S">Save</button>
+  <span id="save-status" class="save-status" aria-live="polite">{{ _('All changes saved') }}</span>
+  <button id="save-btn" class="btn btn-small" type="button" title="Ctrl+S">{{ _('Save') }}</button>
   {% if quiz.is_owner(current_user) %}
-    <a class="btn btn-small" href="{{ url_for('quizzes.share', quiz_id=quiz.id) }}">Share</a>
+    <a class="btn btn-small" href="{{ url_for('quizzes.share', quiz_id=quiz.id) }}">{{ _('Share') }}</a>
   {% endif %}
-  <a class="btn btn-small btn-primary" href="{{ url_for('host.host', quiz_id=quiz.id) }}">Host ▶</a>
+  <a class="btn btn-small btn-primary" href="{{ url_for('host.host', quiz_id=quiz.id) }}">{{ _('Host') }} ▶</a>
   <details id="problems" class="problems hidden" role="status"></details>
 </div>
 <div id="editor" data-quiz-id="{{ quiz.id }}"></div>
 <script id="quiz-data" type="application/json">{{ data|tojson }}</script>
+<script id="quiz-languages" type="application/json">{{ quiz_languages|tojson }}</script>
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='vendor/Sortable.min.js') }}"></script>

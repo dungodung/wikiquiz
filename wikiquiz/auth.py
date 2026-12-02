@@ -17,6 +17,7 @@ from flask import (
 
 from . import oauth_client
 from .extensions import db
+from .i18n import _
 from .models import User, utcnow
 
 bp = Blueprint("auth", __name__)
@@ -77,7 +78,7 @@ def login():
         return render_template("dev_login.html", next=nxt)
     client_id = current_app.config["WIKIQUIZ_OAUTH_CLIENT_ID"]
     if not client_id:
-        abort(503, description="OAuth is not configured on this server.")
+        abort(503, description=_("OAuth is not configured on this server."))
     state = oauth_client.new_state()
     session["oauth_state"] = state
     session["login_next"] = nxt
@@ -90,7 +91,7 @@ def dev_login():
         abort(404)
     username = " ".join(request.form.get("username", "").split())[:255]
     if not username:
-        flash("Enter a username.", "error")
+        flash(_("Enter a username."), "error")
         return redirect(url_for("auth.login"))
     user = upsert_user(f"dev-{username.lower()}", username)
     _log_in(user)
@@ -100,15 +101,15 @@ def dev_login():
 @bp.route("/oauth/callback")
 def callback():
     if request.args.get("error"):
-        flash("Login was cancelled or refused.", "error")
+        flash(_("Login was cancelled or refused."), "error")
         return redirect(url_for("main.index"))
     state = session.pop("oauth_state", None)
     nxt = session.pop("login_next", None)
     if not state or state != request.args.get("state"):
-        abort(400, description="Login state mismatch. Please try logging in again.")
+        abort(400, description=_("Login state mismatch. Please try logging in again."))
     code = request.args.get("code")
     if not code:
-        abort(400, description="Missing authorization code.")
+        abort(400, description=_("Missing authorization code."))
     cfg = current_app.config
     ua = cfg["WIKIQUIZ_USER_AGENT"]
     try:
@@ -118,7 +119,7 @@ def callback():
         profile = oauth_client.fetch_profile(token["access_token"], ua)
     except (requests.RequestException, KeyError, ValueError):
         current_app.logger.exception("OAuth login failed")
-        flash("Could not complete login with Wikimedia. Please try again.", "error")
+        flash(_("Could not complete login with Wikimedia. Please try again."), "error")
         return redirect(url_for("main.index"))
     user = upsert_user(str(profile["sub"]), profile["username"])
     _log_in(user)

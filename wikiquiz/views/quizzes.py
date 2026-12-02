@@ -1,8 +1,9 @@
 from flask import Blueprint, current_app, flash, g, redirect, render_template, request, url_for
 
-from .. import commons, quizdata
+from .. import commons, i18n, quizdata
 from ..auth import login_required
 from ..extensions import db
+from ..i18n import _, _n
 from ..models import Quiz, QuizShare, User
 from .helpers import get_quiz, unique_join_code
 
@@ -20,8 +21,8 @@ def create_quiz(owner: User, data: dict) -> Quiz:
 @bp.post("/new")
 @login_required
 def new():
-    title = " ".join(request.form.get("title", "").split())[: quizdata.MAX_TITLE] or "Untitled quiz"
-    quiz = create_quiz(g.user, quizdata.blank_quiz_data(title))
+    title = " ".join(request.form.get("title", "").split())[: quizdata.MAX_TITLE] or _("Untitled quiz")
+    quiz = create_quiz(g.user, quizdata.blank_quiz_data(title, language=g.lang))
     return redirect(url_for("quizzes.edit", quiz_id=quiz.id))
 
 
@@ -29,7 +30,8 @@ def new():
 @login_required
 def edit(quiz_id):
     quiz = get_quiz(quiz_id)
-    return render_template("edit.html", quiz=quiz, data=quizdata.to_dict(quiz))
+    languages = [[code, name, code in i18n.LANGUAGES] for code, name in i18n.QUIZ_LANGUAGES.items()]
+    return render_template("edit.html", quiz=quiz, data=quizdata.to_dict(quiz), quiz_languages=languages)
 
 
 @bp.post("/<int:quiz_id>/duplicate")
@@ -37,9 +39,9 @@ def edit(quiz_id):
 def duplicate(quiz_id):
     quiz = get_quiz(quiz_id)
     data = quizdata.strip_ids(quizdata.to_dict(quiz))
-    data["title"] = f"{data['title']} (copy)"[: quizdata.MAX_TITLE]
+    data["title"] = _("{title} (copy)", title=data["title"])[: quizdata.MAX_TITLE]
     copy = create_quiz(g.user, data)
-    flash("Quiz duplicated.", "success")
+    flash(_("Quiz duplicated."), "success")
     return redirect(url_for("quizzes.edit", quiz_id=copy.id))
 
 
@@ -50,7 +52,7 @@ def delete(quiz_id):
     title = quiz.title
     db.session.delete(quiz)
     db.session.commit()
-    flash(f"Deleted “{title}”.", "success")
+    flash(_("Deleted “{title}”.", title=title), "success")
     return redirect(url_for("main.index"))
 
 
@@ -62,15 +64,15 @@ def share(quiz_id):
         username = " ".join(request.form.get("username", "").replace("_", " ").split())
         user = db.session.execute(db.select(User).filter_by(username=username)).scalar_one_or_none()
         if user is None:
-            flash(f"No WikiQuiz user named “{username}”. They need to log in to WikiQuiz once first.", "error")
+            flash(_("No WikiQuiz user named “{username}”. They need to log in to WikiQuiz once first.", username=username), "error")
         elif user.id == quiz.owner_id:
-            flash("You already own this quiz.", "error")
+            flash(_("You already own this quiz."), "error")
         elif any(s.user_id == user.id for s in quiz.shares):
-            flash(f"Already shared with {user.username}.", "warning")
+            flash(_("Already shared with {user}.", user=user.username), "warning")
         else:
             quiz.shares.append(QuizShare(user=user))
             db.session.commit()
-            flash(f"Shared with {user.username}. They can now edit and host this quiz.", "success")
+            flash(_("Shared with {user}. They can now edit and host this quiz.", user=user.username), "success")
         return redirect(url_for("quizzes.share", quiz_id=quiz.id))
     return render_template("share.html", quiz=quiz)
 
@@ -83,7 +85,7 @@ def unshare(quiz_id, user_id):
         if s.user_id == user_id:
             quiz.shares.remove(s)
     db.session.commit()
-    flash("Sharing removed.", "success")
+    flash(_("Sharing removed."), "success")
     return redirect(url_for("quizzes.share", quiz_id=quiz.id))
 
 
@@ -101,10 +103,11 @@ def import_gdoc():
     except ImportFailed as e:
         flash(str(e), "error")
         return render_template("import.html", url=url, result=None)
+    result.data["language"] = g.lang
     problems = quizdata.problems(result.data)
     if request.form.get("action") == "create":
         quiz = create_quiz(g.user, result.data)
         commons.warm_cache(quizdata.image_names(result.data))
-        flash(f"Imported “{quiz.title}” with {quiz.question_count} questions.", "success")
+        flash(_n("Imported “{title}” with {n} question.", "Imported “{title}” with {n} questions.", quiz.question_count, title=quiz.title), "success")
         return redirect(url_for("quizzes.edit", quiz_id=quiz.id))
     return render_template("import.html", url=url, result=result, problems=problems)

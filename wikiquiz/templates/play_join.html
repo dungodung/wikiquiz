@@ -1,21 +1,21 @@
 {% extends "base.html" %}
-{% block title %}Join: {{ quiz.title }} · WikiQuiz{% endblock %}
+{% block title %}{{ _('Join: {title}', title=quiz.title) }} · WikiQuiz{% endblock %}
 {% block header %}{% endblock %}
 {% block content %}
 <section class="card join-card">
   <p class="muted small">WikiQuiz · {{ quiz.join_code }}</p>
-  <h1>{{ quiz.title }}</h1>
+  <h1 lang="{{ quiz.language }}" dir="auto">{{ quiz.title }}</h1>
   {% if game.state == 'finished' %}
-    <p>This game has ended.</p>
+    <p>{{ _('This game has ended.') }}</p>
   {% else %}
     <form method="post" class="stack" autocomplete="off">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label>Your name
-        <input name="name" value="{{ name }}" maxlength="32" required autofocus placeholder="Name shown on the leaderboard">
+      <label>{{ _('Your name') }}
+        <input name="name" value="{{ name }}" maxlength="32" required autofocus placeholder="{{ _('Name shown on the leaderboard') }}">
       </label>
-      <button class="btn btn-primary btn-big">Join</button>
+      <button class="btn btn-primary btn-big">{{ _('Join') }}</button>
     </form>
-    {% if game.state != 'lobby' %}<p class="muted small">The quiz has already started. You can still join.</p>{% endif %}
+    {% if game.state != 'lobby' %}<p class="muted small">{{ _('The quiz has already started. You can still join.') }}</p>{% endif %}
   {% endif %}
 </section>
 {% endblock %}

@@ -3,6 +3,7 @@ from flask import Blueprint, abort, g, jsonify, request
 from .. import commons, quizdata
 from ..auth import login_required
 from ..extensions import db
+from ..i18n import _
 from ..models import User
 from .helpers import editing_locked, get_quiz
 
@@ -22,7 +23,7 @@ def get_quiz_data(quiz_id):
 def save_quiz(quiz_id):
     quiz = get_quiz(quiz_id)
     if editing_locked(quiz):
-        return jsonify(ok=False, error="This quiz is being played right now; it can't be edited until the game ends."), 409
+        return jsonify(ok=False, error=_("This quiz is being played right now; it can't be edited until the game ends.")), 409
     try:
         data = quizdata.clean(request.get_json(silent=True))
     except quizdata.QuizDataError as e:
