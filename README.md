@@ -17,7 +17,7 @@ A free, open-source live quiz platform for Wikimedians, running on
 2. Players scan the code or open the link, enter a name and wait. They can also join after the quiz has started.
 3. Click **Start quiz**, then keep pressing the main button (or Space / → / a presentation clicker). The quiz goes through:
    - an intro for each section
-   - each question with its countdown; it closes when time runs out, when every online player has answered, or when you click **Close question**
+   - each question with its countdown; it closes when time runs out, when every online player has answered, or when you click **End answering** (the arrow keys and clickers do nothing while players are answering, so the answer reveal can't be skipped by accident)
    - the answer reveal with how many players chose each answer
    - the top scorers after each section
    - the final podium

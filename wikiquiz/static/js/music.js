@@ -63,7 +63,8 @@
       const t = TRACKS[idx];
       creditEl.replaceChildren(prefs.on ? el('span', {}, '♪ ',
         el('a', { href: t.page, target: '_blank', rel: 'noopener' }, `“${t.title}”`),
-        ` by ${ARTIST}, ${LICENSE}`) : '');
+        ` · ${ARTIST} · ${LICENSE}`) : '');
+      creditEl.title = prefs.on ? `${t.title} by ${ARTIST}, ${LICENSE}, via Wikimedia Commons` : '';
     }
 
     function setTrack(i) {
@@ -72,46 +73,65 @@
       showCredit();
     }
 
+    let pending = false; // a play() call is in flight
+
+    /* Try to start playback. Browsers only allow sound after the user has interacted
+     * with the page, so a refusal just leaves the button saying "Start music" and we try
+     * again on the next click or key press anywhere on the page. */
     function play() {
-      if (!prefs.on) return;
+      if (!prefs.on || pending || !audio.paused) return;
       if (!audio.src) setTrack(idx);
+      pending = true;
       audio.volume = 0;
-      audio.play().then(() => { failures = 0; fadeTo(targetVolume(), 1500); }).catch(err => {
-        // Autoplay blocked until the quizmaster interacts with the page.
-        if (err && err.name === 'NotAllowedError') waitForGesture();
-      });
+      let p;
+      try { p = audio.play(); } catch (e) { p = Promise.reject(e); }
+      Promise.resolve(p).then(() => {
+        pending = false;
+        failures = 0;
+        if (!prefs.on) { audio.pause(); return; } // switched off while starting
+        fadeTo(targetVolume(), 1500);
+      }, () => { pending = false; updateButton(); });
     }
 
-    function waitForGesture() {
-      const go = () => {
-        document.removeEventListener('pointerdown', go, true);
-        document.removeEventListener('keydown', go, true);
-        play();
-      };
-      document.addEventListener('pointerdown', go, true);
-      document.addEventListener('keydown', go, true);
+    // Any interaction counts as permission to play; keep listening until it's playing.
+    for (const type of ['pointerdown', 'pointerup', 'click', 'keydown', 'keyup', 'touchend']) {
+      document.addEventListener(type, () => { if (prefs.on && audio.paused) play(); }, true);
     }
 
     audio.addEventListener('ended', () => { setTrack(idx + 1); play(); });
     audio.addEventListener('error', () => {
+      pending = false;
       if (!prefs.on || ++failures > TRACKS.length) return; // give up if nothing loads
       setTrack(idx + 1); play();
     });
+    audio.addEventListener('playing', () => updateButton());
+    audio.addEventListener('pause', () => updateButton());
 
     function updateButton() {
-      toggleBtn.setAttribute('aria-pressed', String(prefs.on));
-      toggleBtn.textContent = prefs.on ? '♪ Music on' : '♪ Music off';
-      toggleBtn.title = prefs.on ? 'Turn background music off' : 'Turn background music on';
+      const playing = !audio.paused;
+      toggleBtn.setAttribute('aria-pressed', String(prefs.on && playing));
+      if (!prefs.on) {
+        toggleBtn.textContent = '♪ Music off';
+        toggleBtn.title = 'Turn background music on';
+      } else if (playing) {
+        toggleBtn.textContent = '♪ Music on';
+        toggleBtn.title = 'Turn background music off';
+      } else {
+        toggleBtn.textContent = '▶ Start music';
+        toggleBtn.title = 'The browser is waiting for a click before it plays sound';
+      }
       volumeInput.hidden = !prefs.on;
     }
 
     toggleBtn.addEventListener('click', () => {
+      // "Start music" (on but not yet allowed to play) just starts it; otherwise toggle.
+      if (prefs.on && audio.paused) { play(); return; }
       prefs.on = !prefs.on;
       save(prefs);
-      updateButton();
       showCredit();
       if (prefs.on) play();
-      else fadeTo(0, 400, () => audio.pause());
+      else { clearInterval(fadeTimer); fadeTo(0, 400, () => audio.pause()); }
+      updateButton();
     });
 
     volumeInput.value = prefs.volume;
