@@ -94,8 +94,13 @@
     }
 
     // Any interaction counts as permission to play; keep listening until it's playing.
+    // The music button handles its own clicks: if pressing it already started the music,
+    // its click would otherwise see "on" and switch it straight off again.
     for (const type of ['pointerdown', 'pointerup', 'click', 'keydown', 'keyup', 'touchend']) {
-      document.addEventListener(type, () => { if (prefs.on && audio.paused) play(); }, true);
+      document.addEventListener(type, e => {
+        if (toggleBtn.contains(e.target)) return;
+        if (prefs.on && audio.paused) play();
+      }, true);
     }
 
     audio.addEventListener('ended', () => { setTrack(idx + 1); play(); });
