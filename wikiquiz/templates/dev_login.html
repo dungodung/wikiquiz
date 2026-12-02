@@ -1,14 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Developer login · WikiQuiz{% endblock %}
+{% block title %}{{ _('Developer login') }} · WikiQuiz{% endblock %}
 {% block content %}
 <section class="card narrow">
-  <h1>Developer login</h1>
-  <p class="muted">DEV_LOGIN is enabled: log in as any username without OAuth. This is only for local development.</p>
+  <h1>{{ _('Developer login') }}</h1>
+  <p class="muted">{{ _('DEV_LOGIN is enabled: log in as any username without OAuth. This is only for local development.') }}</p>
   <form method="post" action="{{ url_for('auth.dev_login') }}" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="next" value="{{ next }}">
-    <label>Username <input name="username" required autofocus maxlength="255"></label>
-    <button class="btn btn-primary">Log in</button>
+    <label>{{ _('Username') }} <input name="username" required autofocus maxlength="255"></label>
+    <button class="btn btn-primary">{{ _('Log in') }}</button>
   </form>
 </section>
 {% endblock %}

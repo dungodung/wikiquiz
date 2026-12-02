@@ -10,6 +10,8 @@ A free, open-source live quiz platform for Wikimedians, running on
 - Questions are multiple choice with one correct answer. Points are higher for faster answers, and the data model leaves room for more question types.
 - Quizzes can be built in the editor or imported from a Google Doc.
 - A quiz can be shared with other registered WikiQuiz users, who can then edit and host it.
+- The interface is available in English, German, French, Italian, Spanish and Serbian (Cyrillic and Latin), with light and dark themes. Logged-in users pick their language and theme under **Preferences** (⚙ next to their name). The default is English, and the theme follows the device.
+- Each quiz has a language, set in the editor. If WikiQuiz is translated into that language, players and the projector screen see everything in it. Otherwise they see English.
 
 ## Running a quiz
 
@@ -42,6 +44,10 @@ To use real OAuth locally, register an OAuth 2.0 consumer
 (see [docs/deployment-toolforge.md](docs/deployment-toolforge.md)) with the callback
 `http://localhost:5000/oauth/callback`, then set `WIKIQUIZ_OAUTH_CLIENT_ID`,
 `WIKIQUIZ_OAUTH_CLIENT_SECRET`, and `WIKIQUIZ_OAUTH_REDIRECT_URI`.
+
+## Translations
+
+Messages are written in English in the code: `_()` / `_n()` in Python and templates, `t()` / `tn()` in `static/js`. The translations live in `wikiquiz/translations/<lang>.json`, which map the English text to the translation. For plurals, the value is a list of the language's plural forms. Serbian Latin is transliterated automatically from `sr.json`. `tests/test_i18n.py` fails if any message is missing from a catalog or no longer used, or if a translation's `{placeholders}` don't match. To add a language, add it to `LANGUAGES` in `wikiquiz/i18n.py` (plus a plural rule if needed) and add its JSON file.
 
 ## Architecture
 

@@ -131,7 +131,7 @@ def test_full_game(setup):
     ana = last_state(socks["Ana"])
     assert set(ana["my_answer"]) == {"option_id"}  # correctness not leaked before reveal
     assert ana["me"]["score"] == 0 and ana["me"]["rank"] is None
-    assert answer(socks["Ana"], ps, "wrong") == {"ok": False, "error": "You already answered."}
+    assert answer(socks["Ana"], ps, "wrong") == {"ok": False, "error": "You already answered.", "code": "already_answered"}
     assert last_state(host)["answered"] == 1
     assert answer(socks["Bojan"], ps, "wrong")["ok"]
     assert answer(socks["Ceca"], ps, "right")["ok"]
@@ -308,7 +308,7 @@ def test_waiting_page_without_game(app):
     login(host, "Q")
     quiz_id = int(host.post("/quiz/new").headers["Location"].split("/")[2])
     code = db.session.get(Quiz, quiz_id).join_code
-    assert b"hasn't opened" in app.test_client().get(f"/j/{code}").data
+    assert b"opened this quiz yet" in app.test_client().get(f"/j/{code}").data
 
 
 def test_cannot_host_quiz_with_problems(app):

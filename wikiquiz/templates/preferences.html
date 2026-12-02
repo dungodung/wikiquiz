@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Preferences') }} · WikiQuiz{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>{{ _('Preferences') }}</h1>
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>{{ _('Interface language') }}
+      <select name="language">
+        {% for code, name in LANGUAGES.items() %}
+          <option value="{{ code }}" lang="{{ code }}" {{ 'selected' if code == current_user.language }}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <p class="muted small">{{ _('Players and the projector screen always use the language set in each quiz.') }}</p>
+    <fieldset class="choice">
+      <legend>{{ _('Theme') }}</legend>
+      {% for value, label in [('auto', _('Same as my device')), ('light', _('Light')), ('dark', _('Dark'))] %}
+        <label class="radio"><input type="radio" name="theme" value="{{ value }}" {{ 'checked' if value == theme }}> {{ label }}</label>
+      {% endfor %}
+    </fieldset>
+    <div class="actions"><button class="btn btn-primary">{{ _('Save') }}</button></div>
+  </form>
+</section>
+{% endblock %}

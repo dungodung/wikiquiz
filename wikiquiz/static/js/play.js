@@ -1,13 +1,14 @@
 /* Player (phone) screen. */
 (function () {
   'use strict';
-  const { el, commonsFigure } = WQ;
+  const { el, commonsFigure, t, tn } = WQ;
   const L = WQ.live;
 
   const root = document.getElementById('play');
   const stage = document.getElementById('stage');
   const scoreEl = document.getElementById('me-score');
   const gameId = parseInt(root.dataset.gameId, 10);
+  const contentLang = root.dataset.contentLang;
 
   let renderedKey = null;
   let stopTimer = () => {};
@@ -30,10 +31,10 @@
   function render(s) {
     if (s.state === 'kicked') {
       socket.disconnect();
-      stage.replaceChildren(center(el('h1', {}, 'Removed'), el('p', {}, 'The quizmaster removed you from this game.')));
+      stage.replaceChildren(center(el('h1', {}, t('Removed')), el('p', {}, t('The quizmaster removed you from this game.'))));
       return;
     }
-    if (s.me) scoreEl.textContent = `${s.me.score} pts`;
+    if (s.me) scoreEl.textContent = tn('{n} pt', '{n} pts', s.me.score);
     const answeredKey = s.my_answer ? 'a' + s.my_answer.option_id : (pendingOption ? 'p' + pendingOption : '');
     const key = [s.state, s.section && s.section.number, s.question && s.question.id, answeredKey, lastError].join('|');
     if (key === renderedKey) return;
@@ -45,21 +46,21 @@
   }
 
   const rankLine = s => s.me && s.me.rank
-    ? el('p', { class: 'lead' }, `You are #${s.me.rank} of ${s.me.players} with ${s.me.score} points`)
+    ? el('p', { class: 'lead' }, tn('You are #{rank} of {players} with {n} point', 'You are #{rank} of {players} with {n} points', s.me.score, { rank: s.me.rank, players: s.me.players }))
     : null;
 
   const VIEWS = {
     lobby: s => [center(
-      el('h1', {}, "You're in!"),
-      el('p', { class: 'lead' }, s.quiz.title),
-      el('p', { class: 'muted' }, 'Waiting for the quizmaster to start…'))],
+      el('h1', {}, t("You're in!")),
+      el('p', { class: 'lead', lang: contentLang, dir: 'auto' }, s.quiz.title),
+      el('p', { class: 'muted' }, t('Waiting for the quizmaster to start…')))],
 
     section_intro: s => [center(
-      el('div', { class: 'muted' }, `Section ${s.section.number} of ${s.section_count}`),
-      el('h1', {}, s.section.title),
+      el('div', { class: 'muted' }, t('Section {n} of {total}', { n: s.section.number, total: s.section_count })),
+      el('h1', { lang: contentLang, dir: 'auto' }, s.section.title),
       commonsFigure(s.section.image, s.section.title),
-      s.section.description ? el('p', {}, s.section.description) : null,
-      el('p', { class: 'muted' }, 'Get ready!'))],
+      s.section.description ? el('p', { lang: contentLang, dir: 'auto' }, s.section.description) : null,
+      el('p', { class: 'muted' }, t('Get ready!')))],
 
     question: s => {
       const q = s.question;
@@ -68,18 +69,18 @@
       const bar = L.timerBar();
       stopTimer = L.countdown(q.started_ms, q.deadline_ms, timerText, bar);
       return [
-        el('div', { class: 'play-top muted' }, el('span', {}, `Question ${q.number} of ${s.question_total}`), timerText),
+        el('div', { class: 'play-top muted' }, el('span', {}, t('Question {n} of {total}', { n: q.number, total: s.question_total })), timerText),
         bar,
-        el('p', { class: 'question-text' }, q.text),
+        el('p', { class: 'question-text', lang: contentLang, dir: 'auto' }, q.text),
         commonsFigure(q.image, ''),
-        el('div', { class: 'answer-grid' }, q.options.map((o, i) => L.answerTile(o, i, {
+        el('div', { class: 'answer-grid', lang: contentLang }, q.options.map((o, i) => L.answerTile(o, i, {
           button: true,
           disabled: chosen !== null && chosen !== undefined,
           chosen: o.id === chosen,
           dim: chosen && o.id !== chosen,
           onClick: () => answer(q.id, o.id),
         }))),
-        chosen ? el('p', { class: 'muted center' }, 'Answer locked in. Waiting for the others…') : null,
+        chosen ? el('p', { class: 'muted center' }, t('Answer locked in. Waiting for the others…')) : null,
         lastError ? el('p', { class: 'flash flash-error' }, lastError) : null,
       ];
     },
@@ -88,14 +89,14 @@
       const q = s.question;
       const mine = s.my_answer;
       const fb = !mine
-        ? el('div', { class: 'feedback bad' }, el('div', { class: 'big' }, "Time's up"), el('div', {}, 'No answer this time.'))
+        ? el('div', { class: 'feedback bad' }, el('div', { class: 'big' }, t("Time's up")), el('div', {}, t('No answer this time.')))
         : mine.correct
-          ? el('div', { class: 'feedback good' }, el('div', { class: 'big' }, 'Correct!'), el('div', {}, `+${mine.points} points`))
-          : el('div', { class: 'feedback bad' }, el('div', { class: 'big' }, 'Not quite'), el('div', {}, '+0 points'));
+          ? el('div', { class: 'feedback good' }, el('div', { class: 'big' }, t('Correct!')), el('div', {}, tn('+{n} point', '+{n} points', mine.points)))
+          : el('div', { class: 'feedback bad' }, el('div', { class: 'big' }, t('Not quite')), el('div', {}, tn('+{n} point', '+{n} points', 0)));
       return [
         fb,
-        el('p', { class: 'question-text' }, q.text),
-        el('div', { class: 'answer-grid' }, q.options.map((o, i) => L.answerTile(o, i, {
+        el('p', { class: 'question-text', lang: contentLang, dir: 'auto' }, q.text),
+        el('div', { class: 'answer-grid', lang: contentLang }, q.options.map((o, i) => L.answerTile(o, i, {
           correct: o.id === s.reveal.correct_option_id,
           chosen: mine && o.id === mine.option_id,
           dim: o.id !== s.reveal.correct_option_id,
@@ -104,14 +105,14 @@
     },
 
     leaderboard: s => [
-      center(el('div', { class: 'muted' }, `After section ${s.section.number}: ${s.section.title}`), rankLine(s)),
+      center(el('div', { class: 'muted' }, t('After section {n}: {title}', { n: s.section.number, title: s.section.title })), rankLine(s)),
       L.leaderboard(s.leaderboard, s.me && s.me.name),
     ],
 
     finished: s => [
-      center(el('h1', {}, 'Final results'), rankLine(s)),
+      center(el('h1', {}, t('Final results')), rankLine(s)),
       L.leaderboard(s.leaderboard, s.me && s.me.name),
-      center(el('p', { class: 'muted' }, 'Thanks for playing!')),
+      center(el('p', { class: 'muted' }, t('Thanks for playing!'))),
     ],
   };
 
@@ -122,8 +123,8 @@
     renderedKey = null;
     socket.timeout(8000).emit('player:answer', { question_id: questionId, option_id: optionId }, (err, res) => {
       if (err || !res || !res.ok) {
-        lastError = err ? 'No response from the server. Try again.' : (res && res.error) || 'Something went wrong.';
-        if (!res || res.error !== 'You already answered.') pendingOption = null;
+        lastError = err ? t('No response from the server. Try again.') : (res && res.error) || t('Something went wrong.');
+        if (!res || res.code !== 'already_answered') pendingOption = null;
         renderedKey = null;
         if (lastState) render(lastState);
       }

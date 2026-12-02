@@ -1,20 +1,20 @@
 {% extends "base.html" %}
-{% block title %}Share: {{ quiz.title }} · WikiQuiz{% endblock %}
+{% block title %}{{ _('Share: {title}', title=quiz.title) }} · WikiQuiz{% endblock %}
 {% block content %}
-<p><a href="{{ url_for('quizzes.edit', quiz_id=quiz.id) }}">← Back to the quiz</a></p>
+<p><a href="{{ url_for('quizzes.edit', quiz_id=quiz.id) }}">← {{ _('Back to the quiz') }}</a></p>
 <section class="card">
-  <h1>Share “{{ quiz.title or 'Untitled quiz' }}”</h1>
-  <p class="muted">People you share with can edit and host this quiz. Only you can delete it or change who it's shared with.
-    You can share only with people who have logged in to WikiQuiz at least once.</p>
+  <h1>{{ _('Share “{title}”', title=quiz.title or _('Untitled quiz')) }}</h1>
+  <p class="muted">{{ _("People you share with can edit and host this quiz. Only you can delete it or change who it's shared with.") }}
+    {{ _('You can share only with people who have logged in to WikiQuiz at least once.') }}</p>
   <form method="post" class="share-form" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="autocomplete">
-      <input name="username" placeholder="Wikimedia username" aria-label="Username" required id="share-user"
+      <input name="username" placeholder="{{ _('Wikimedia username') }}" aria-label="{{ _('Username') }}" required id="share-user"
              role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="user-suggestions"
              autocapitalize="off" spellcheck="false">
       <ul id="user-suggestions" class="suggestions" role="listbox" hidden></ul>
     </div>
-    <button class="btn btn-primary">Share</button>
+    <button class="btn btn-primary">{{ _('Share') }}</button>
   </form>
   {% if quiz.shares %}
     <ul class="user-list">
@@ -23,13 +23,13 @@
           <span>{{ s.user.username }}</span>
           <form method="post" action="{{ url_for('quizzes.unshare', quiz_id=quiz.id, user_id=s.user_id) }}" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button class="btn btn-small btn-danger">Remove</button>
+            <button class="btn btn-small btn-danger">{{ _('Remove') }}</button>
           </form>
         </li>
       {% endfor %}
     </ul>
   {% else %}
-    <p class="empty">Not shared with anyone yet.</p>
+    <p class="empty">{{ _('Not shared with anyone yet.') }}</p>
   {% endif %}
 </section>
 {% endblock %}

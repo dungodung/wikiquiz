@@ -1,11 +1,12 @@
 import io
 
 import segno
-from flask import Blueprint, Response, abort, current_app, flash, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, url_for
 
 from .. import live
 from ..codes import normalize_code
 from ..extensions import db
+from ..i18n import _
 from ..models import Player, Quiz
 
 bp = Blueprint("play", __name__)
@@ -16,7 +17,9 @@ MAX_NAME = 32
 def _quiz_by_code(code: str) -> Quiz:
     quiz = db.session.execute(db.select(Quiz).filter_by(join_code=normalize_code(code))).scalar_one_or_none()
     if quiz is None:
-        abort(404, description="There is no quiz with that code. Check the code and try again.")
+        abort(404, description=_("There is no quiz with that code. Check the code and try again."))
+    # Players see everything in the quiz's language.
+    g.lang = quiz.ui_language
     return quiz
 
 
@@ -62,12 +65,12 @@ def join_post(code):
     name = " ".join(request.form.get("name", "").split())[:MAX_NAME]
     error = None
     if not name:
-        error = "Pick a name."
+        error = _("Pick a name.")
     else:
         key = name.casefold()[:MAX_NAME]
         taken = db.session.execute(db.select(Player.id).filter_by(game_id=game.id, name_key=key)).first()
         if taken:
-            error = f"Someone is already playing as “{name}”. Pick another name."
+            error = _("Someone is already playing as “{name}”. Pick another name.", name=name)
     if error:
         flash(error, "error")
         return render_template("play_join.html", quiz=quiz, game=game, name=name), 400

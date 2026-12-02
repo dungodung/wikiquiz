@@ -3,6 +3,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, url_for
 from .. import commons, live, quizdata
 from ..auth import login_required
 from ..extensions import db
+from ..i18n import _
 from ..models import Game
 from .helpers import get_quiz
 
@@ -18,6 +19,8 @@ def host(quiz_id):
         problems = quizdata.problems(quizdata.to_dict(quiz))
         past = [gm for gm in reversed(quiz.games) if gm.state == "finished"]
         return render_template("host_start.html", quiz=quiz, problems=problems, past=past)
+    # The projector screen speaks the quiz's language.
+    g.lang = quiz.ui_language
     return render_template(
         "host.html", quiz=quiz, game=game, join_url=url_for("play.join", code=quiz.join_code, _external=True)
     )
@@ -30,7 +33,7 @@ def new_game(quiz_id):
     if quiz.active_game() is None:
         data = quizdata.to_dict(quiz)
         if quizdata.problems(data):
-            flash("Fix the problems in the quiz before hosting it.", "error")
+            flash(_("Fix the problems in the quiz before hosting it."), "error")
             return redirect(url_for("host.host", quiz_id=quiz.id))
         commons.warm_cache(quizdata.image_names(quizdata.clean(data)))
         db.session.add(Game(quiz=quiz, host=g.user))

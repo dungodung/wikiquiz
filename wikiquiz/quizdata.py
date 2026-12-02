@@ -3,7 +3,7 @@
 The editor, the Google Doc importer and duplication all go through the same
 dict shape::
 
-    {"title", "description", "default_time_limit",
+    {"title", "description", "language", "default_time_limit",
      "sections": [{"id", "tmp", "title", "description", "image",
                    "questions": [{"id", "tmp", "type", "text", "image", "time_limit", "points",
                                   "options": [{"id", "tmp", "text", "correct"}]}]}]}
@@ -15,6 +15,7 @@ client-side key for new rows, echoed back in the id map after saving.
 from __future__ import annotations
 
 from .commons import normalize_filename
+from .i18n import QUIZ_LANGUAGES, _
 from .extensions import db
 from .models import QUESTION_TYPES, AnswerOption, Question, Quiz, Section
 
@@ -38,7 +39,7 @@ def _str(value, limit: int) -> str:
     if value is None:
         return ""
     if not isinstance(value, (str, int, float)):
-        raise QuizDataError("Expected text.")
+        raise QuizDataError(_("Expected text."))
     return str(value).strip()[:limit]
 
 
@@ -48,7 +49,7 @@ def _int(value, lo: int, hi: int, default: int | None) -> int | None:
     try:
         n = int(value)
     except (TypeError, ValueError):
-        raise QuizDataError(f"Expected a number, got {value!r}.") from None
+        raise QuizDataError(_("Expected a number, got {value}.", value=repr(value))) from None
     return max(lo, min(hi, n))
 
 
@@ -56,7 +57,7 @@ def _list(value, what: str) -> list:
     if value is None:
         return []
     if not isinstance(value, list):
-        raise QuizDataError(f"Expected a list of {what}.")
+        raise QuizDataError(_("Malformed quiz data ({what}).", what=what))
     return value
 
 
@@ -74,20 +75,21 @@ def clean(data) -> dict:
     correct answer, ...) are reported by problems(), not raised.
     """
     if not isinstance(data, dict):
-        raise QuizDataError("Expected a quiz object.")
+        raise QuizDataError(_("Malformed quiz data ({what}).", what="quiz"))
     sections = _list(data.get("sections"), "sections")
     if len(sections) > MAX_SECTIONS:
-        raise QuizDataError(f"At most {MAX_SECTIONS} sections are allowed.")
+        raise QuizDataError(_("At most {max} sections are allowed.", max=MAX_SECTIONS))
     out = {
         "title": _str(data.get("title"), MAX_TITLE),
         "description": _str(data.get("description"), MAX_TEXT),
+        "language": data.get("language") if data.get("language") in QUIZ_LANGUAGES else "en",
         "default_time_limit": _int(data.get("default_time_limit"), MIN_TIME, MAX_TIME, DEFAULT_TIME),
         "sections": [],
     }
     total_q = 0
     for s in sections:
         if not isinstance(s, dict):
-            raise QuizDataError("Expected a section object.")
+            raise QuizDataError(_("Malformed quiz data ({what}).", what="section"))
         sid, stmp = _ident(s)
         sec = {
             "id": sid,
@@ -99,15 +101,15 @@ def clean(data) -> dict:
         }
         for q in _list(s.get("questions"), "questions"):
             if not isinstance(q, dict):
-                raise QuizDataError("Expected a question object.")
+                raise QuizDataError(_("Malformed quiz data ({what}).", what="question"))
             total_q += 1
             qtype = q.get("type") or "single_choice"
             if qtype not in QUESTION_TYPES:
-                raise QuizDataError(f"Unknown question type {qtype!r}.")
+                raise QuizDataError(_("Malformed quiz data ({what}).", what=f"type {qtype!r}"))
             qid, qtmp = _ident(q)
             options = _list(q.get("options"), "options")
             if len(options) > MAX_OPTIONS:
-                raise QuizDataError(f"At most {MAX_OPTIONS} answers per question are allowed.")
+                raise QuizDataError(_("At most {max} answers per question are allowed.", max=MAX_OPTIONS))
             question = {
                 "id": qid,
                 "tmp": qtmp,
@@ -120,7 +122,7 @@ def clean(data) -> dict:
             }
             for o in options:
                 if not isinstance(o, dict):
-                    raise QuizDataError("Expected an answer object.")
+                    raise QuizDataError(_("Malformed quiz data ({what}).", what="answer"))
                 oid, otmp = _ident(o)
                 question["options"].append(
                     {"id": oid, "tmp": otmp, "text": _str(o.get("text"), MAX_OPTION), "correct": bool(o.get("correct"))}
@@ -128,7 +130,7 @@ def clean(data) -> dict:
             sec["questions"].append(question)
         out["sections"].append(sec)
     if total_q > MAX_QUESTIONS:
-        raise QuizDataError(f"At most {MAX_QUESTIONS} questions are allowed.")
+        raise QuizDataError(_("At most {max} questions are allowed.", max=MAX_QUESTIONS))
     return out
 
 
@@ -140,27 +142,26 @@ def problems(data: dict) -> list[dict]:
         out.append({"text": text, "section": si, "question": qi})
 
     if not data.get("title"):
-        add("The quiz has no title.")
+        add(_("The quiz has no title."))
     n = 0
     for si, sec in enumerate(data.get("sections", [])):
         for qi, q in enumerate(sec.get("questions", [])):
             n += 1
-            label = f"Question {n}"
             if not q.get("text"):
-                add(f"{label} has no text.", si, qi)
+                add(_("Question {n} has no text.", n=n), si, qi)
             opts = q.get("options", [])
             filled = [o for o in opts if o.get("text")]
             if len(filled) < 2:
-                add(f"{label} needs at least two answers.", si, qi)
+                add(_("Question {n} needs at least two answers.", n=n), si, qi)
             if len(filled) != len(opts):
-                add(f"{label} has an empty answer.", si, qi)
+                add(_("Question {n} has an empty answer.", n=n), si, qi)
             correct = sum(1 for o in opts if o.get("correct"))
             if correct == 0:
-                add(f"{label} has no correct answer marked.", si, qi)
+                add(_("Question {n} has no correct answer marked.", n=n), si, qi)
             elif correct > 1:
-                add(f"{label} has {correct} answers marked correct; mark exactly one.", si, qi)
+                add(_("Question {n} has {count} answers marked correct; mark exactly one.", n=n, count=correct), si, qi)
     if n == 0:
-        add("The quiz has no questions.")
+        add(_("The quiz has no questions."))
     return out
 
 
@@ -169,6 +170,7 @@ def to_dict(quiz: Quiz) -> dict:
         "id": quiz.id,
         "title": quiz.title,
         "description": quiz.description,
+        "language": quiz.language,
         "default_time_limit": quiz.default_time_limit,
         "sections": [
             {
@@ -214,6 +216,7 @@ def apply(quiz: Quiz, data: dict) -> dict[str, int]:
     """
     quiz.title = data["title"]
     quiz.description = data["description"]
+    quiz.language = data["language"]
     quiz.default_time_limit = data["default_time_limit"]
 
     old_sections = {s.id: s for s in quiz.sections}
@@ -274,13 +277,14 @@ def image_names(data: dict) -> list[str]:
     return [n for n in names if n]
 
 
-def blank_quiz_data(title: str = "") -> dict:
+def blank_quiz_data(title: str = "", language: str = "en") -> dict:
     return clean(
         {
             "title": title,
+            "language": language,
             "sections": [
                 {
-                    "title": "Section 1",
+                    "title": _("Section {n}", n=1),
                     "questions": [{"text": "", "options": [{"text": ""}, {"text": ""}, {"text": ""}]}],
                 }
             ],

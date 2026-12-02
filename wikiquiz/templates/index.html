@@ -2,53 +2,54 @@
 {% block content %}
 {% if not current_user %}
   <section class="hero">
-    <h1>Live quizzes for Wikimedians</h1>
-    <p class="lead">Build a quiz, put the link or QR code on the big screen, and let everyone play from their own phone.
-      Free, open source, and logged in with your Wikimedia account.</p>
-    <p><a class="btn btn-primary" href="{{ url_for('auth.login') }}">Log in with Wikimedia</a></p>
-    <p class="muted small">Logging in only verifies who you are. WikiQuiz never edits any wiki.</p>
+    <h1>{{ _('Live quizzes for Wikimedians') }}</h1>
+    <p class="lead">{{ _('Build a quiz, put the link or QR code on the big screen, and let everyone play from their own phone. Free, open source, and logged in with your Wikimedia account.') }}</p>
+    <p><a class="btn btn-primary" href="{{ url_for('auth.login') }}">{{ _('Log in with Wikimedia') }}</a></p>
+    <p class="muted small">{{ _('Logging in only verifies who you are. WikiQuiz never edits any wiki.') }}</p>
   </section>
 {% else %}
   <div class="page-head">
-    <h1>My quizzes</h1>
+    <h1>{{ _('My quizzes') }}</h1>
     <div class="actions">
       <form method="post" action="{{ url_for('quizzes.new') }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="btn btn-primary">+ New quiz</button>
+        <button class="btn btn-primary">+ {{ _('New quiz') }}</button>
       </form>
-      <a class="btn" href="{{ url_for('quizzes.import_gdoc') }}">Import from Google Docs</a>
+      <a class="btn" href="{{ url_for('quizzes.import_gdoc') }}">{{ _('Import from Google Docs') }}</a>
     </div>
   </div>
   {% if not quizzes %}
-    <p class="empty">You have no quizzes yet.</p>
+    <p class="empty">{{ _('You have no quizzes yet.') }}</p>
   {% else %}
     <ul class="quiz-list">
     {% for q in quizzes %}
       <li class="card quiz-card">
         <div class="quiz-card-main">
-          <h2>{{ q.title or 'Untitled quiz' }}</h2>
+          <h2>{{ q.title or _('Untitled quiz') }}</h2>
           <p class="muted small">
-            {{ q.sections|length }} section{{ '' if q.sections|length == 1 else 's' }} ·
-            {{ q.question_count }} question{{ '' if q.question_count == 1 else 's' }}
-            {% if q.owner_id != current_user.id %} · shared by {{ q.owner.username }}{% endif %}
-            {% if q.active_game() %} · <strong class="live-badge">live now</strong>{% endif %}
+            {{ _n('{n} section', '{n} sections', q.sections|length) }} ·
+            {{ _n('{n} question', '{n} questions', q.question_count) }} ·
+            <span title="{{ _('Quiz language') }}">{{ quiz_language_names.get(q.language, q.language) }}</span>
+            {% if q.owner_id != current_user.id %} · {{ _('shared by {user}', user=q.owner.username) }}{% endif %}
+            {% if q.active_game() %} · <strong class="live-badge">{{ _('live now') }}</strong>{% endif %}
           </p>
         </div>
         <div class="actions">
-          <a class="btn btn-small btn-primary" href="{{ url_for('host.host', quiz_id=q.id) }}">Host</a>
-          <a class="btn btn-small" href="{{ url_for('quizzes.edit', quiz_id=q.id) }}">Edit</a>
+          <a class="btn btn-small btn-primary" href="{{ url_for('host.host', quiz_id=q.id) }}">{{ _('Host') }}</a>
+          <a class="btn btn-small" href="{{ url_for('quizzes.edit', quiz_id=q.id) }}">{{ _('Edit') }}</a>
           {% if q.owner_id == current_user.id %}
-            <a class="btn btn-small" href="{{ url_for('quizzes.share', quiz_id=q.id) }}">Share</a>
+            <a class="btn btn-small" href="{{ url_for('quizzes.share', quiz_id=q.id) }}">{{ _('Share') }}</a>
           {% endif %}
           <form method="post" action="{{ url_for('quizzes.duplicate', quiz_id=q.id) }}" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button class="btn btn-small">Duplicate</button>
+            <button class="btn btn-small">{{ _('Duplicate') }}</button>
           </form>
           {% if q.owner_id == current_user.id %}
             <form method="post" action="{{ url_for('quizzes.delete', quiz_id=q.id) }}" class="inline"
-                  onsubmit="return confirm('Delete this quiz and all its results? This cannot be undone.')">
+                  data-confirm="{{ _('Delete this quiz and all its results? This cannot be undone.') }}"
+                  onsubmit="return confirm(this.dataset.confirm)">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button class="btn btn-small btn-danger">Delete</button>
+              <button class="btn btn-small btn-danger">{{ _('Delete') }}</button>
             </form>
           {% endif %}
         </div>
@@ -58,11 +59,11 @@
   {% endif %}
 {% endif %}
 <section class="join-box card">
-  <h2>Joining a quiz?</h2>
-  <p class="muted">Scan the QR code on the screen, or enter the quiz code:</p>
+  <h2>{{ _('Joining a quiz?') }}</h2>
+  <p class="muted">{{ _('Scan the QR code on the screen, or enter the quiz code:') }}</p>
   <form method="get" action="/j" class="join-form">
-    <input name="code" class="code-input" placeholder="e.g. K7QX2M" autocomplete="off" autocapitalize="characters" maxlength="16" aria-label="Quiz code" required>
-    <button class="btn btn-primary">Join</button>
+    <input name="code" class="code-input" placeholder="{{ _('e.g. {code}', code='K7QX2M') }}" autocomplete="off" autocapitalize="characters" maxlength="16" aria-label="{{ _('Quiz code') }}" required>
+    <button class="btn btn-primary">{{ _('Join') }}</button>
   </form>
 </section>
 {% endblock %}

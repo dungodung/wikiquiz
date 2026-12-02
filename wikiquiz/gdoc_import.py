@@ -25,6 +25,7 @@ import requests
 from bs4 import BeautifulSoup, NavigableString, Tag
 
 from .commons import looks_like_file, normalize_filename
+from .i18n import _, _n
 from .quizdata import clean
 
 DOC_ID_RE = re.compile(r"/document/(?:u/\d+/)?d/([A-Za-z0-9_-]{20,})")
@@ -60,20 +61,19 @@ def extract_doc_id(url: str) -> str | None:
 def fetch_doc_html(url: str, user_agent: str) -> str:
     doc_id = extract_doc_id(url)
     if not doc_id:
-        raise ImportFailed("That doesn't look like a Google Docs link (…/document/d/…).")
+        raise ImportFailed(_("That doesn't look like a Google Docs link (…/document/d/…)."))
     try:
         resp = requests.get(EXPORT_URL.format(id=doc_id), headers={"User-Agent": user_agent}, timeout=20)
     except requests.RequestException as e:
-        raise ImportFailed(f"Could not reach Google Docs: {e.__class__.__name__}.") from None
+        raise ImportFailed(_("Could not reach Google Docs ({error}).", error=e.__class__.__name__)) from None
     if resp.status_code == 404:
-        raise ImportFailed("Google Docs says this document doesn't exist.")
+        raise ImportFailed(_("Google Docs says this document doesn't exist."))
     if resp.status_code != 200:
-        raise ImportFailed(f"Google Docs returned an error (HTTP {resp.status_code}).")
+        raise ImportFailed(_("Google Docs returned an error (HTTP {status}).", status=resp.status_code))
     html = resp.text
     if "doc-content" not in html[:200_000] or "accounts.google.com" in resp.url:
         raise ImportFailed(
-            "The document isn't public. In Google Docs, use Share → General access → "
-            "“Anyone with the link” (Viewer), then try again."
+            _("The document isn't public. In Google Docs, use Share → General access → “Anyone with the link” (Viewer), then try again.")
         )
     return html
 
@@ -224,7 +224,7 @@ def parse_gdoc_html(html: str) -> ParseResult:
                 last_target = question
             else:
                 if question is None:
-                    warnings.append(f"Answer “{text[:60]}” appears before any question; skipped.")
+                    warnings.append(_("Answer “{text}” appears before any question; skipped.", text=text[:60]))
                     continue
                 question["options"].append({"text": text, "correct": _is_bold(block, bold)})
             continue
@@ -236,7 +236,7 @@ def parse_gdoc_html(html: str) -> ParseResult:
             if last_target is None:
                 last_target = ensure_section()
             if last_target.get("image"):
-                warnings.append(f"Ignored extra image {ref} (only one image per section/question).")
+                warnings.append(_("Ignored extra image {file} (only one image per section/question).", file=ref))
             else:
                 last_target["image"] = ref
             continue
@@ -249,16 +249,17 @@ def parse_gdoc_html(html: str) -> ParseResult:
         elif section is None:
             quiz["description"] = (quiz["description"] + "\n" + text).strip()
         else:
-            warnings.append(f"Ignored text: “{text[:80]}”.")
+            warnings.append(_("Ignored text: “{text}”.", text=text[:80]))
 
     if embedded_images:
-        warnings.append(
-            f"{embedded_images} image(s) embedded in the document were not imported. "
-            "Use Wikimedia Commons images instead (put a File:… name or Commons link on its own line)."
-        )
+        warnings.append(_n(
+            "{n} image embedded in the document was not imported. Use Wikimedia Commons images instead (put a File:… name or Commons link on its own line).",
+            "{n} images embedded in the document were not imported. Use Wikimedia Commons images instead (put a File:… name or Commons link on its own line).",
+            embedded_images,
+        ))
     for i, sec in enumerate(quiz["sections"], 1):
         if not sec["title"]:
-            sec["title"] = f"Section {i}"
+            sec["title"] = _("Section {n}", n=i)
     if not quiz["title"]:
-        quiz["title"] = "Imported quiz"
+        quiz["title"] = _("Imported quiz")
     return ParseResult(data=clean(quiz), warnings=warnings)

@@ -2,7 +2,7 @@
 {% block title %}{{ quiz.title }} · WikiQuiz{% endblock %}
 {% block content %}
 <section class="card join-card" style="text-align:center">
-  <h1>{{ quiz.title }}</h1>
-  <p>The quizmaster removed you from this game.</p>
+  <h1 lang="{{ quiz.language }}" dir="auto">{{ quiz.title }}</h1>
+  <p>{{ _('The quizmaster removed you from this game.') }}</p>
 </section>
 {% endblock %}

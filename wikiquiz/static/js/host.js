@@ -1,7 +1,7 @@
 /* Quizmaster (projector) screen. */
 (function () {
   'use strict';
-  const { el, commonsFigure } = WQ;
+  const { el, commonsFigure, t, tn } = WQ;
   const L = WQ.live;
 
   const root = document.getElementById('host');
@@ -11,6 +11,7 @@
   const endBtn = document.getElementById('end-btn');
   const gameId = parseInt(root.dataset.gameId, 10);
   const joinUrl = root.dataset.joinUrl;
+  const contentLang = root.dataset.contentLang;
 
   let current = null;
   let renderedKey = null;
@@ -35,7 +36,7 @@
     socket.timeout(8000).emit(event, data || {}, (err, res) => {
       busy = false;
       if (current) updateControls(current);
-      if (err) alert('No response from the server. Check your connection.');
+      if (err) alert(t('No response from the server. Check your connection.'));
       else if (res && !res.ok) alert(res.error);
     });
   }
@@ -46,7 +47,7 @@
   qrBtn.addEventListener('click', () => qrDialog.showModal());
   qrDialog.addEventListener('click', e => { if (e.target === qrDialog) qrDialog.close(); }); // backdrop
   endBtn.addEventListener('click', () => {
-    if (confirm('End the quiz now? Final results will be shown.')) act('host:end');
+    if (confirm(t('End the quiz now? Final results will be shown.'))) act('host:end');
   });
   document.getElementById('fullscreen-btn').addEventListener('click', () => {
     if (document.fullscreenElement) document.exitFullscreen();
@@ -65,7 +66,7 @@
   function updateControls(s) {
     const online = (s.players || []).filter(p => p.online).length;
     const total = (s.players || []).length;
-    info.textContent = `${total} player${total === 1 ? '' : 's'} (${online} online) · code ${s.code}`;
+    info.textContent = tn('{n} player ({online} online)', '{n} players ({online} online)', total, { online }) + ' · ' + t('code {code}', { code: s.code });
     if (s.state === 'finished') {
       nextBtn.classList.add('hidden');
       endBtn.classList.add('hidden');
@@ -78,7 +79,7 @@
   }
 
   function sectionLabel(s) {
-    return s.section ? `Section ${s.section.number} of ${s.section_count} · ${s.section.title}` : '';
+    return s.section ? t('Section {n} of {total}', { n: s.section.number, total: s.section_count }) + ' · ' + s.section.title : '';
   }
 
   function render(s) {
@@ -93,7 +94,7 @@
     renderedKey = key;
     stopTimer();
     stopTimer = () => {};
-    const view = VIEWS[s.state] || (() => [el('p', {}, 'Unknown state')]);
+    const view = VIEWS[s.state] || (() => []);
     stage.replaceChildren(...view(s).filter(Boolean));
     updateDynamic(s);
   }
@@ -105,8 +106,8 @@
       chips.replaceChildren(...(s.players || []).map(p =>
         el('span', { class: 'chip' + (p.online ? '' : ' offline') }, p.name,
           el('button', {
-            type: 'button', title: `Remove ${p.name}`, 'aria-label': `Remove ${p.name}`,
-            onclick: () => { if (confirm(`Remove ${p.name} from the game?`)) act('host:kick', { player_id: p.id }); },
+            type: 'button', title: t('Remove {name}', { name: p.name }), 'aria-label': t('Remove {name}', { name: p.name }),
+            onclick: () => { if (confirm(t('Remove {name} from the game?', { name: p.name }))) act('host:kick', { player_id: p.id }); },
           }, '×'))));
       const count = document.getElementById('player-count');
       if (count) count.textContent = (s.players || []).length;
@@ -114,38 +115,38 @@
     const answered = document.getElementById('answered');
     if (answered && typeof s.answered === 'number') {
       const online = (s.players || []).filter(p => p.online).length;
-      answered.textContent = `${s.answered} / ${online} answered`;
+      answered.textContent = t('{answered} / {online} answered', { answered: s.answered, online });
     }
   }
 
   const VIEWS = {
     lobby: s => [
-      el('h1', { class: 'big' }, s.quiz.title),
+      el('h1', { class: 'big', lang: contentLang, dir: 'auto' }, s.quiz.title),
       el('div', { class: 'lobby' },
-        el('div', { class: 'qr' }, el('img', { src: root.dataset.qrUrl, alt: 'QR code for ' + joinUrl })),
+        el('div', { class: 'qr' }, el('img', { src: root.dataset.qrUrl, alt: t('QR code for {url}', { url: joinUrl }) })),
         el('div', { class: 'join-info' },
-          el('div', { class: 'eyebrow' }, 'Join at'),
+          el('div', { class: 'eyebrow' }, t('Join at')),
           el('div', { class: 'url' }, joinUrl),
-          el('div', { class: 'eyebrow', style: 'margin-top:12px' }, 'or enter the code'),
+          el('div', { class: 'eyebrow', style: 'margin-top:12px' }, t('or enter the code')),
           el('div', { class: 'code' }, s.code),
-          el('div', { class: 'eyebrow', style: 'margin-top:16px' }, 'Players: ', el('span', { id: 'player-count' }, '0')),
+          el('div', { class: 'eyebrow', style: 'margin-top:16px' }, t('Players:') + ' ', el('span', { id: 'player-count' }, '0')),
           el('div', { class: 'player-chips', id: 'player-chips' }))),
     ],
 
     section_intro: s => [
-      el('div', { class: 'eyebrow', style: 'text-align:center' }, `Section ${s.section.number} of ${s.section_count}`),
-      el('h1', { class: 'big' }, s.section.title),
+      el('div', { class: 'eyebrow', style: 'text-align:center' }, t('Section {n} of {total}', { n: s.section.number, total: s.section_count })),
+      el('h1', { class: 'big', lang: contentLang, dir: 'auto' }, s.section.title),
       commonsFigure(s.section.image, s.section.title),
-      s.section.description ? el('p', { class: 'lead', style: 'text-align:center' }, s.section.description) : null,
-      el('p', { class: 'muted', style: 'text-align:center' }, `${s.section.question_count} questions`),
+      s.section.description ? el('p', { class: 'lead', style: 'text-align:center', lang: contentLang, dir: 'auto' }, s.section.description) : null,
+      el('p', { class: 'muted', style: 'text-align:center' }, tn('{n} question', '{n} questions', s.section.question_count)),
     ],
 
     question: s => questionView(s, false),
     reveal: s => questionView(s, true),
 
     leaderboard: s => [
-      el('div', { class: 'eyebrow', style: 'text-align:center' }, `After section ${s.section.number}: ${s.section.title}`),
-      el('h1', { class: 'big' }, 'Top scorers'),
+      el('div', { class: 'eyebrow', style: 'text-align:center' }, t('After section {n}: {title}', { n: s.section.number, title: s.section.title })),
+      el('h1', { class: 'big' }, t('Top scorers')),
       L.leaderboard(s.leaderboard),
     ],
 
@@ -155,11 +156,11 @@
       const step = (r, i) => r ? el('div', { class: `step p${i + 1}` },
         el('div', { class: 'medal' }, medal[i]), el('div', { class: 'name' }, r.name), el('div', { class: 'score' }, r.score)) : null;
       return [
-        el('h1', { class: 'big' }, 'Final results'),
+        el('h1', { class: 'big' }, t('Final results')),
         el('div', { class: 'eyebrow', style: 'text-align:center' }, s.quiz.title),
         el('div', { class: 'podium' }, step(top[1], 1), step(top[0], 0), step(top[2], 2)),
         top.length > 3 ? L.leaderboard(top.slice(3)) : null,
-        el('p', { style: 'text-align:center' }, el('a', { class: 'btn', href: root.dataset.doneUrl }, 'Done')),
+        el('p', { style: 'text-align:center' }, el('a', { class: 'btn', href: root.dataset.doneUrl }, t('Done'))),
       ];
     },
   };
@@ -174,13 +175,13 @@
     const figure = commonsFigure(q.image, '');
     return [
       el('div', { class: 'q-top' },
-        el('div', { class: 'eyebrow' }, `Question ${q.number} of ${s.question_total} · ${sectionLabel(s)}`),
-        reveal ? el('div', { class: 'eyebrow' }, 'Answers') : timerText),
+        el('div', { class: 'eyebrow' }, t('Question {n} of {total}', { n: q.number, total: s.question_total }) + ' · ' + sectionLabel(s)),
+        reveal ? el('div', { class: 'eyebrow' }, t('Answers')) : timerText),
       reveal ? null : bar,
-      el('p', { class: 'question-text' }, q.text),
+      el('p', { class: 'question-text', lang: contentLang, dir: 'auto' }, q.text),
       el('div', { class: 'q-body' + (figure ? ' has-image' : '') },
         figure,
-        el('div', { class: 'answer-grid' }, q.options.map((o, i) => L.answerTile(o, i, reveal ? {
+        el('div', { class: 'answer-grid', lang: contentLang }, q.options.map((o, i) => L.answerTile(o, i, reveal ? {
           count: counts[o.id] || 0, total,
           correct: o.id === s.reveal.correct_option_id,
           dim: o.id !== s.reveal.correct_option_id,

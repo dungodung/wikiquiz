@@ -20,6 +20,7 @@ from sqlalchemy import func
 
 from . import commons
 from .extensions import db, socketio
+from .i18n import N_, _
 from .models import Game, Player, Question, Quiz, Response, User, utcnow
 from .scoring import points_for, rank_players
 
@@ -196,22 +197,30 @@ def kick(game: Game, player_id: int) -> Player | None:
     return player
 
 
+def _error(msg: str, lang: str, code: str | None = None) -> dict:
+    out = {"ok": False, "error": _(msg, lang)}
+    if code:
+        out["code"] = code
+    return out
+
+
 def submit_answer(game: Game, player: Player, question_id, option_id) -> dict:
+    lang = game.quiz.ui_language
     if player.kicked or player.game_id != game.id:
-        return {"ok": False, "error": "You are not in this game."}
+        return _error(N_("You are not in this game."), lang)
     if game.state != "question" or game.current_question_id != question_id:
-        return {"ok": False, "error": "This question is closed."}
+        return _error(N_("This question is closed."), lang)
     t = now_ms()
     if t > game.question_deadline_ms + GRACE_MS:
-        return {"ok": False, "error": "Time's up!"}
+        return _error(N_("Time's up!"), lang)
     question = db.session.get(Question, question_id)
     option = next((o for o in question.options if o.id == option_id), None)
     if option is None:
-        return {"ok": False, "error": "Unknown answer."}
+        return _error(N_("Unknown answer."), lang)
     if db.session.execute(
         db.select(Response.id).filter_by(player_id=player.id, question_id=question_id)
     ).first():
-        return {"ok": False, "error": "You already answered."}
+        return _error(N_("You already answered."), lang, "already_answered")
     limit = game.question_deadline_ms - game.question_started_ms
     elapsed = min(max(0, t - game.question_started_ms), limit)
     pts = points_for(option.is_correct, elapsed, limit, question.points)
@@ -292,7 +301,7 @@ def base_snapshot(game: Game, ranked) -> dict:
         "state": game.state,
         "game_id": game.id,
         "code": game.quiz.join_code,
-        "quiz": {"title": game.quiz.title, "description": game.quiz.description},
+        "quiz": {"title": game.quiz.title, "description": game.quiz.description, "language": game.quiz.language},
         "server_now": now_ms(),
         "section_count": len(secs),
         "question_total": sum(len(s.questions) for s in secs),
@@ -337,9 +346,9 @@ def base_snapshot(game: Game, ranked) -> dict:
 
 
 NEXT_LABELS = {
-    "lobby": "Start quiz",
-    "section_intro": "Show first question",
-    "question": "End answering",
+    "lobby": N_("Start quiz"),
+    "section_intro": N_("Show first question"),
+    "question": N_("End answering"),
 }
 
 
@@ -358,11 +367,12 @@ def host_snapshot(game: Game, base: dict) -> dict:
         ).scalar()
     if game.state == "reveal":
         more = sec and game.question_idx + 1 < len(sec.questions)
-        d["next_label"] = "Next question" if more else "Show leaderboard"
+        label = N_("Next question") if more else N_("Show leaderboard")
     elif game.state == "leaderboard":
-        d["next_label"] = "Next section" if game.section_idx + 1 < len(secs) else "Final results"
+        label = N_("Next section") if game.section_idx + 1 < len(secs) else N_("Final results")
     else:
-        d["next_label"] = NEXT_LABELS.get(game.state)
+        label = NEXT_LABELS.get(game.state)
+    d["next_label"] = _(label, game.quiz.ui_language) if label else None
     return d
 
 
@@ -475,14 +485,19 @@ def _host_game():
     return entry[0]
 
 
+def _game_lang(game_id) -> str:
+    game = db.session.get(Game, game_id) if game_id else None
+    return game.quiz.ui_language if game else "en"
+
+
 def _host_action(action, data=None):
     game_id = _host_game()
     if game_id is None:
-        return {"ok": False, "error": "Not the quizmaster."}
+        return _error(N_("Not the quizmaster."), "en")
     with registry.game_lock(game_id):
         game = load_game(game_id)
         if game is None or game.state == "finished":
-            return {"ok": False, "error": "This game has ended."}
+            return _error(N_("This game has ended."), _game_lang(game_id))
         if action == "next":
             expected = (data or {}).get("from")
             if expected and expected != game.state:
@@ -522,14 +537,14 @@ def on_host_kick(data=None):
 def on_player_answer(data=None):
     entry = registry.get(request.sid)
     if not entry or entry[1] != "player":
-        return {"ok": False, "error": "Not connected as a player."}
+        return _error(N_("Not connected as a player."), "en")
     game_id, _role, player_id = entry
     data = data if isinstance(data, dict) else {}
     with registry.game_lock(game_id):
         game = load_game(game_id)
         player = db.session.get(Player, player_id, populate_existing=True)
         if game is None or player is None:
-            return {"ok": False, "error": "Game not found."}
+            return _error(N_("Game not found."), _game_lang(game_id))
         result = submit_answer(game, player, _int(data.get("question_id")), _int(data.get("option_id")))
         if result["ok"]:
             if all_answered(game):

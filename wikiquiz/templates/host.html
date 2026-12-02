@@ -1,31 +1,32 @@
 {% extends "base.html" %}
-{% block title %}Hosting: {{ quiz.title }} · WikiQuiz{% endblock %}
+{% block title %}{{ _('Hosting: {title}', title=quiz.title) }} · WikiQuiz{% endblock %}
 {% block body_class %}host-body live-body{% endblock %}
 {% block main_class %}{% endblock %}
 {% block footer %}{% endblock %}
 {% block content %}
 <div class="host" id="host" data-game-id="{{ game.id }}" data-join-url="{{ join_url }}"
      data-qr-url="{{ url_for('play.qr', code=quiz.join_code) }}" data-quiz-id="{{ quiz.id }}"
+     data-content-lang="{{ quiz.language }}"
      data-done-url="{{ url_for('host.host', quiz_id=quiz.id) }}">
-  <div class="host-stage" id="stage"><p class="muted" style="text-align:center">Connecting…</p></div>
+  <div class="host-stage" id="stage"><p class="muted" style="text-align:center">{{ _('Connecting…') }}</p></div>
   <div class="host-controls">
     <span class="info" id="info"></span>
     <span class="music-credit" id="music-credit"></span>
-    <button class="btn" type="button" id="music-btn" aria-pressed="false">♪ Music</button>
-    <input type="range" id="music-volume" min="0" max="1" step="0.05" aria-label="Music volume" title="Music volume">
-    <button class="btn hidden" type="button" id="qr-btn" title="Show the join QR code">QR code</button>
-    <button class="btn" type="button" id="fullscreen-btn" title="Full screen">⛶</button>
-    <button class="btn btn-danger" type="button" id="end-btn">End quiz</button>
+    <button class="btn" type="button" id="music-btn" aria-pressed="false">♪</button>
+    <input type="range" id="music-volume" min="0" max="1" step="0.05" aria-label="{{ _('Music volume') }}" title="{{ _('Music volume') }}">
+    <button class="btn hidden" type="button" id="qr-btn" title="{{ _('Show the join QR code') }}">{{ _('QR code') }}</button>
+    <button class="btn" type="button" id="fullscreen-btn" title="{{ _('Full screen') }}">⛶</button>
+    <button class="btn btn-danger" type="button" id="end-btn">{{ _('End quiz') }}</button>
     <button class="btn btn-primary btn-big" type="button" id="next-btn" disabled>…</button>
   </div>
 </div>
-<dialog class="qr-dialog" id="qr-dialog" aria-label="Join this quiz">
-  <img src="{{ url_for('play.qr', code=quiz.join_code) }}" alt="QR code for {{ join_url }}">
+<dialog class="qr-dialog" id="qr-dialog" aria-label="{{ _('Join this quiz') }}">
+  <img src="{{ url_for('play.qr', code=quiz.join_code) }}" alt="{{ _('QR code for {url}', url=join_url) }}">
   <div class="url">{{ join_url }}</div>
   <div class="code">{{ quiz.join_code }}</div>
-  <form method="dialog"><button class="btn" type="submit">Close</button></form>
+  <form method="dialog"><button class="btn" type="submit">{{ _('Close') }}</button></form>
 </dialog>
-<div class="conn-banner hidden" id="conn">Reconnecting…</div>
+<div class="conn-banner hidden" id="conn">{{ _('Reconnecting…') }}</div>
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
