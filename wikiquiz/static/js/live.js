@@ -207,6 +207,7 @@
     const byId = Object.fromEntries(q.options.map(o => [o.id, o.text]));
     if (v.options) return v.options.map(id => byId[id]).join(', ');
     if (v.words) return v.words.join(', ');
+    if (v.texts) return v.texts.map(x => x.text).join(' · ');
     if (v.text !== undefined) return v.text;
     if (v.number !== undefined) return withUnit(v.number, (q.settings || {}).unit);
     if (v.order) return v.order.map(id => byId[id]).join(' → ');

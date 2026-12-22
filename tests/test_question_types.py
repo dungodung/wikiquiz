@@ -48,7 +48,10 @@ def test_settings_are_cleaned_per_type():
     scale, pin, cloud, guess, text = d["sections"][0]["questions"]
     assert scale["settings"] == {"min": 0, "max": 1000, "min_label": "meh", "max_label": ""}
     assert pin["settings"] == {"lat": 90.0, "lon": 20.5, "radius_km": 1}
-    assert cloud["settings"] == {"entries": 3}
+    assert cloud["settings"] == {"entries": 9}
+    assert text["settings"] == {"entries": None}  # no limit
+    assert qt.clean_settings("word_cloud", {"entries": 500}) == {"entries": qt.MAX_ENTRIES}
+    assert qt.clean_settings("open_text", {"entries": "0"}) == {"entries": 1}
     assert guess["settings"] == {"unit": "year", "answer": 1969, "tolerance": 0}
     assert text["options"] == []
 
@@ -151,7 +154,12 @@ def test_summaries():
                          {qt.hidden_key_word("Rude")})
     assert words["words"] == [["wiki", 2], ["data", 1]] and words["total"] == 3
     texts = qt.summarize(question("open_text"), rs({"text": "first"}, {"text": "second"}), {qt.hidden_key_response(1)})
-    assert texts["texts"] == [{"id": 2, "text": "second"}]
+    assert texts["texts"] == [{"id": "2:0", "text": "second"}]
+    several = qt.summarize(question("open_text"), rs(
+        {"texts": [{"text": "a1", "at": 10}, {"text": "a2", "at": 30}]}, {"text": "old"}, {"texts": [{"text": "c1", "at": 20}]}),
+        {qt.hidden_key_response(1, 0)})
+    assert several["texts"] == [{"id": "1:1", "text": "a2"}, {"id": "3:0", "text": "c1"}, {"id": "2:0", "text": "old"}]
+    assert several["total"] == 3
     scale = qt.summarize(question("scale", min=1, max=5), rs({"number": 1}, {"number": 5}, {"number": 5}))
     assert [b["count"] for b in scale["bins"]] == [1, 0, 0, 0, 2]
     assert scale["mean"] == 3.67 and scale["median"] == 5
@@ -231,10 +239,15 @@ def test_poll_flow(app):
     assert "live_results" not in ps
     assert send(socks[0], ps, {"words": ["Free", "knowledge"]})["ok"]
     assert send(socks[1], ps, {"words": ["free", "rude"]})["ok"]
-    assert send(socks[2], ps, {"words": ["Knowledge"]})["ok"]
+    res = send(socks[2], ps, {"words": ["Knowledge"]})
+    assert res["ok"] and res["value"] == {"words": ["Knowledge"]}
+    assert send(socks[2], ps, {"words": ["knowledge!"]})["error"] == "You already sent that."
+    assert send(socks[2], ps, {"words": ["Commons"]})["value"] == {"words": ["Knowledge", "Commons"]}
+    assert send(socks[2], ps, {"words": ["more"]})["error"] == "You already answered."  # limit is 2
     s = last_state(host)
     assert s["state"] == "question"  # polls don't close when everyone answered
-    assert sorted(s["live_results"]["words"]) == [["free", 2], ["knowledge", 2], ["rude", 1]]
+    assert sorted(s["live_results"]["words"]) == [["commons", 1], ["free", 2], ["knowledge", 2], ["rude", 1]]
+    assert s["live_results"]["total"] == 3
     assert host.emit("host:hide", {"question_id": ps["question"]["id"], "key": "w:Rude"}, callback=True)["ok"]
     assert ["rude", 1] not in last_state(host)["live_results"]["words"]
     mine = last_state(socks[0])["my_answer"]
@@ -242,7 +255,7 @@ def test_poll_flow(app):
 
     s = next_(host, "question")
     assert s["state"] == "reveal" and s["next_label"] == "Next question"
-    assert len(s["reveal"]["results"]["words"]) == 2
+    assert len(s["reveal"]["results"]["words"]) == 3
 
     s = next_(host, "reveal")
     assert s["question"]["type"] == "yes_no"
@@ -265,6 +278,27 @@ def test_poll_flow(app):
     assert all(p.score == 0 for p in game.players)
     page = setup["host"].get(f"/game/{game.id}/results").get_data(as_text=True)
     assert "Answers per question" in page and "knowledge" in page
+
+
+def test_open_answers_several_per_person(app):
+    setup, host = _game(app, {"default_time_limit": 0, "sections": [{"title": "S", "questions": [
+        {"type": "open_text", "text": "Ideas?"}]}]}, kind="poll")
+    c = app.test_client()
+    c.post(f"/j/{setup['code']}", data={})
+    sock = player_socket(setup, c)
+    next_(host, "lobby")
+    ps = last_state(sock)
+    assert ps["question"]["settings"] == {"entries": None}
+    for text in ("first idea", "second idea", "third idea"):
+        assert send(sock, ps, {"text": text})["ok"]
+    assert send(sock, ps, {"text": "second idea"})["error"] == "You already sent that."
+    texts = last_state(host)["live_results"]["texts"]
+    assert [x["text"] for x in texts] == ["third idea", "second idea", "first idea"]  # newest first
+    assert host.emit("host:hide", {"question_id": ps["question"]["id"], "key": "r:" + texts[1]["id"]}, callback=True)["ok"]
+    s = last_state(host)
+    assert [x["text"] for x in s["live_results"]["texts"]] == ["third idea", "first idea"]
+    assert s["live_results"]["total"] == 1
+    assert len(last_state(sock)["my_answer"]["value"]["texts"]) == 3
 
 
 def test_quiz_with_new_types(app):
@@ -322,6 +356,8 @@ def test_quiz_with_new_types(app):
     assert send(a, pa, {"words": ["fun"]})["ok"]
     assert send(b, last_state(b), {"words": ["fun"]})["ok"]
     s = last_state(host)
+    assert s["state"] == "question"  # no answer limit: stays open for more answers
+    s = next_(host)
     assert s["state"] == "reveal" and s["reveal"]["key"] == {}
     pa = last_state(a)
     assert "correct" not in pa["my_answer"] and pa["me"]["score"] == score

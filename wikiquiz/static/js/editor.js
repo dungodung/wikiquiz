@@ -343,6 +343,10 @@
     const hint = text => el('p', { class: 'muted small type-hint' }, text);
     const parts = [];
     const field = (label, input, cls) => el('label', { class: cls }, label, input);
+    // How many answers one person may send (one at a time); empty means no limit.
+    const entriesField = () => el('div', { class: 'question-settings' },
+      field(t('Answers per person'), numberInput(st, 'entries', { min: 1, max: 100, placeholder: t('No limit') }), 'entries-field'),
+      hint(t('Leave empty for no limit.')));
     switch (q.type) {
       case 'multi_select': parts.push(hint(t('Players pick every answer they think is right; they score only if they pick exactly the right ones.'))); break;
       case 'type_answer': parts.push(hint(t('Players type their answer. Case, accents and punctuation are ignored. Add other spellings as extra accepted answers.'))); break;
@@ -354,13 +358,11 @@
           t('Participants can pick several answers')));
         break;
       case 'word_cloud':
-        parts.push(hint(t('Short answers appear as a word cloud; words given more often are bigger.')),
-          el('div', { class: 'question-settings' },
-            field(t('Answers per person'), el('select', {
-              onchange: e => { st.entries = parseInt(e.target.value, 10); changed(); },
-            }, [1, 2, 3].map(n => el('option', { value: n, selected: (st.entries || 3) === n }, n))))));
+        parts.push(hint(t('Short answers appear as a word cloud; words given more often are bigger.')), entriesField());
         break;
-      case 'open_text': parts.push(hint(t('Longer answers appear on the screen as a list of cards, newest first.'))); break;
+      case 'open_text':
+        parts.push(hint(t('Longer answers appear on the screen as a list of cards, newest first.')), entriesField());
+        break;
       case 'scale':
         parts.push(el('div', { class: 'question-settings' },
           field(t('Lowest value'), numberInput(st, 'min', { min: -1000, max: 1000, placeholder: '1' })),

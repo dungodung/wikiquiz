@@ -245,9 +245,20 @@ def submit_answer(game: Game, player: Player, question_id, answer: dict) -> dict
         value = qt.parse_answer(question, answer)
     except qt.AnswerError as e:
         return _error(str(e), lang)
-    if db.session.execute(
-        db.select(Response.id).filter_by(player_id=player.id, question_id=question_id)
-    ).first():
+    previous = db.session.execute(
+        db.select(Response).filter_by(player_id=player.id, question_id=question_id)
+    ).scalar_one_or_none()
+    if qt.qtype(question.type).input in ("words", "longtext"):
+        # Several answers per person: each one sent is added to the person's response.
+        try:
+            value = qt.add_entries(question, previous and qt.response_value(previous), value, t)
+        except qt.AnswerError as e:
+            return _error(str(e), lang)
+        if previous is not None:
+            previous.value = value
+            db.session.commit()
+            return {"ok": True, "value": value}
+    elif previous is not None:
         return _error(N_("You already answered."), lang, "already_answered")
     limit = deadline - game.question_started_ms if deadline is not None else 0
     elapsed = max(0, t - game.question_started_ms)
@@ -262,6 +273,8 @@ def submit_answer(game: Game, player: Player, question_id, answer: dict) -> dict
                             elapsed_ms=elapsed, correct=correct, points=pts))
     player.score += pts
     db.session.commit()
+    if qt.qtype(question.type).input in ("words", "longtext"):
+        return {"ok": True, "value": value}
     return {"ok": True}
 
 
@@ -291,6 +304,9 @@ def all_answered(game: Game) -> bool:
     active = {p.id for p in game.players if not p.kicked and p.id in online}
     if not active or game.current_question_id is None:
         return False
+    question = db.session.get(Question, game.current_question_id)
+    if qt.qtype(question.type).input in ("words", "longtext") and qt.entry_limit(question) > 1:
+        return False  # people may still be sending more answers
     answered = set(db.session.execute(
         db.select(Response.player_id).where(
             Response.question_id == game.current_question_id, Response.player_id.in_(_player_ids(game)))
