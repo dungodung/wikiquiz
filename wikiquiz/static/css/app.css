@@ -426,3 +426,14 @@ button.answer:disabled { cursor: default; }
 .results-heading { margin-top: 24px; }
 .result-card h3 { font-size: 1.1rem; }
 .result-card .qnum { margin-right: 6px; }
+
+/* Several answers per person (word cloud, open answers) */
+.my-entries { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.my-entries li { background: var(--surface); border: 2px solid var(--accent); border-radius: var(--radius); padding: 6px 10px;
+  font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+/* Drag and drop for ordering and ranking on the phone */
+.order-input li { cursor: grab; user-select: none; -webkit-user-select: none; }
+.order-input li.dragging { opacity: .4; }
+.order-input .grip { color: var(--muted); font-size: 1.2rem; line-height: 1; }
+.question-settings label.entries-field { flex: 0 0 auto; }
+.question-settings label.entries-field input { display: block; width: 9em; }

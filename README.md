@@ -37,7 +37,7 @@ A free, open-source live quiz platform for Wikimedians, running on
 | Multiple select | pick every answer they think is right | only the exact set of correct answers |
 | True or false | pick one of two | like single choice |
 | Type the answer | type a short answer | matches any accepted answer, ignoring case, accents and punctuation |
-| Put in order | sort shuffled items | shared out by how many items are in the right place |
+| Put in order | drag shuffled items into order | shared out by how many items are in the right place |
 | Guess the number | enter a number | full points within the tolerance, fewer up to three times as far |
 | Find on the map | tap a world map | full points within the radius, fewer up to three times as far |
 
@@ -47,10 +47,10 @@ A free, open-source live quiz platform for Wikimedians, running on
 |---|---|---|
 | Multiple choice | pick one answer (or several, if allowed) | a count per answer |
 | Yes or no | pick one of two | a count per answer |
-| Word cloud | give up to 1–3 words | a word cloud; frequent words are bigger |
-| Open answers | write a longer answer | a wall of answer cards, newest first |
+| Word cloud | send words, one at a time (limit per person optional) | a word cloud; frequent words are bigger |
+| Open answers | write longer answers, one at a time (limit per person optional) | a wall of answer cards, newest first |
 | Scale | choose a value on a slider (with end labels) | a histogram with average and median |
-| Ranking | put items in their own order | the average ranking |
+| Ranking | drag items into their own order | the average ranking |
 | Pins on a map | tap a world map | every pin on the map |
 | Number | enter a number (with an optional unit) | a histogram with average, median and range |
 

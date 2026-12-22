@@ -17,13 +17,18 @@
   let draft = {}; // what the player has entered but not sent yet (kept across re-renders)
   let lastError = null;
   let lastState = null; // kept so local changes (pending answer, errors) can re-render
+  let sentValue = null; // the server's reply to our last answer (may be newer than the last state)
+
+  // Word clouds and open answers take several answers per person, sent one at a time.
+  const MULTI = ['words', 'longtext'];
+  const entriesOf = v => !v ? [] : v.words ? v.words : v.texts ? v.texts.map(x => x.text) : v.text ? [v.text] : [];
 
   const socket = L.connect({ role: 'player', game_id: gameId }, onState);
 
   function onState(s) {
     const sameQuestion = lastState && s.state === 'question' && lastState.state === 'question' &&
       s.question && lastState.question && s.question.id === lastState.question.id;
-    if (!sameQuestion) { pending = null; lastError = null; draft = {}; }
+    if (!sameQuestion) { pending = null; lastError = null; draft = {}; sentValue = null; }
     lastState = s;
     render(s);
   }
@@ -37,7 +42,7 @@
       return;
     }
     if (s.me && !isPoll) scoreEl.textContent = tn('{n} pt', '{n} pts', s.me.score);
-    const answered = s.my_answer ? 'a' : (pending ? 'p' : '');
+    const answered = (s.my_answer ? 'a' : '') + entriesOf(myValue(s)).length + (pending ? 'p' : '');
     const key = [s.state, s.section && s.section.number, s.question && s.question.id, answered, lastError].join('|');
     if (key === renderedKey) return;
     renderedKey = key;
@@ -45,6 +50,12 @@
     stopTimer = () => {};
     const view = VIEWS[s.state];
     stage.replaceChildren(...(view ? view(s) : []).filter(Boolean));
+  }
+
+  // The player's own answer: from the state, or from the server's reply if that is newer.
+  function myValue(s) {
+    const v = s.my_answer && s.my_answer.value;
+    return sentValue && entriesOf(sentValue).length > entriesOf(v).length ? sentValue : v;
   }
 
   const rankLine = s => s.me && s.me.rank
@@ -83,25 +94,8 @@
     },
 
     text(q) { return textInput(q, false); },
-    longtext(q) { return textInput(q, true); },
-
-    words(q) {
-      const n = q.settings.entries || 1;
-      draft.words = draft.words || Array(n).fill('');
-      const btn = submitBtn(draft.words.some(w => w.trim()), () => send(q, { words: draft.words.filter(w => w.trim()) }));
-      const inputs = draft.words.map((w, i) => el('input', {
-        type: 'text', maxlength: 25, value: w, lang: contentLang, autocomplete: 'off', enterkeyhint: i + 1 < n ? 'next' : 'send',
-        placeholder: n > 1 ? t('Word or short phrase {n}', { n: i + 1 }) : t('Word or short phrase'),
-        'aria-label': n > 1 ? t('Word or short phrase {n}', { n: i + 1 }) : t('Word or short phrase'),
-        oninput: e => { draft.words[i] = e.target.value; btn.disabled = !draft.words.some(x => x.trim()); },
-        onkeydown: e => {
-          if (e.key !== 'Enter') return;
-          e.preventDefault();
-          if (inputs[i + 1]) inputs[i + 1].focus(); else if (!btn.disabled) btn.click();
-        },
-      }));
-      return [el('div', { class: 'stack' }, inputs), btn];
-    },
+    longtext(q, s) { return multiInput(q, s); },
+    words(q, s) { return multiInput(q, s); },
 
     number(q) {
       const unit = q.settings.unit;
@@ -137,6 +131,14 @@
       draft.order = draft.order || q.options.map(o => o.id);
       const byId = Object.fromEntries(q.options.map(o => [o.id, o]));
       const list = el('ol', { class: 'order-input', lang: contentLang });
+      // Drag an item to its place (on touch screens: press briefly, then drag), or use the arrows.
+      if (window.Sortable) {
+        Sortable.create(list, {
+          animation: 150, ghostClass: 'dragging', delay: 150, delayOnTouchOnly: true,
+          filter: 'button', preventOnFilter: false,
+          onEnd: () => { draft.order = [...list.children].map(li => parseInt(li.dataset.id, 10)); draw(); },
+        });
+      }
       function move(i, d) {
         const j = i + d;
         if (j < 0 || j >= draft.order.length) return;
@@ -144,7 +146,8 @@
         draw(j, d);
       }
       function draw(focusIdx, dir) {
-        list.replaceChildren(...draft.order.map((id, i) => el('li', {},
+        list.replaceChildren(...draft.order.map((id, i) => el('li', { 'data-id': id },
+          el('span', { class: 'grip', 'aria-hidden': 'true' }, '⠿'),
           el('span', { class: 'text', dir: 'auto' }, byId[id].text),
           el('button', { type: 'button', class: 'icon-btn up', disabled: i === 0, 'aria-label': t('Move up'), title: t('Move up'), onclick: () => move(i, -1) }, '▲'),
           el('button', { type: 'button', class: 'icon-btn down', disabled: i === draft.order.length - 1, 'aria-label': t('Move down'), title: t('Move down'), onclick: () => move(i, 1) }, '▼'))));
@@ -155,7 +158,8 @@
         }
       }
       draw();
-      const hint = q.type === 'ranking' ? t('Put your favourite first.') : t('Put them in the right order.');
+      const hint = (q.type === 'ranking' ? t('Put your favourite first.') : t('Put them in the right order.')) +
+        ' ' + t('Drag the items, or move them with the arrows.');
       return [el('p', { class: 'muted' }, hint), list, submitBtn(true, () => send(q, { order: draft.order }))];
     },
 
@@ -178,6 +182,43 @@
       onkeydown: e => { if (!long && e.key === 'Enter' && !btn.disabled) btn.click(); },
     });
     return [input, btn];
+  }
+
+  /* Word cloud or open answers: the answers sent so far, and a box for one more while allowed. */
+  function multiInput(q, s) {
+    const long = q.input === 'longtext';
+    const limit = q.settings.entries || null;
+    const sent = entriesOf(myValue(s));
+    const parts = [];
+    if (sent.length) {
+      parts.push(el('ul', { class: 'my-entries', lang: contentLang }, sent.map(x => el('li', { dir: 'auto' }, x))));
+    }
+    if (limit !== null && sent.length >= limit) {
+      parts.push(el('p', { class: 'muted center' }, t('Answer sent. Look at the screen for the results.')));
+      return parts;
+    }
+    const key = long ? 'text' : 'word';
+    const busy = !!pending;
+    const btn = el('button', {
+      class: 'btn btn-primary btn-big', type: 'button', disabled: busy || !(draft[key] || '').trim(),
+      onclick: () => send(q, long ? { text: draft[key] } : { words: [draft[key]] }),
+    }, sent.length ? t('Send another') : t('Submit'));
+    const label = long ? t('Your answer') : t('Word or short phrase');
+    const input = el(long ? 'textarea' : 'input', {
+      type: long ? undefined : 'text', maxlength: long ? 500 : 25, rows: long ? 4 : undefined, value: draft[key] || '',
+      lang: contentLang, dir: 'auto', autocomplete: 'off', enterkeyhint: long ? undefined : 'send',
+      'aria-label': label, placeholder: label, disabled: busy,
+      oninput: e => { draft[key] = e.target.value; btn.disabled = !e.target.value.trim(); },
+      onkeydown: e => { if (!long && e.key === 'Enter' && !btn.disabled) { e.preventDefault(); btn.click(); } },
+    });
+    let note;
+    if (limit === null) note = t('You can send as many answers as you like.');
+    else if (sent.length) note = tn('You can send {n} more answer.', 'You can send {n} more answers.', limit - sent.length);
+    else if (limit > 1) note = tn('You can send up to {n} answer.', 'You can send up to {n} answers.', limit);
+    if (sent.length) parts.push(el('p', { class: 'muted center' }, t('Answer sent. Look at the screen for the results.')));
+    parts.push(input, btn, note ? el('p', { class: 'muted small center' }, note) : null);
+    if (sent.length && !busy) setTimeout(() => input.focus(), 0);
+    return parts;
   }
 
   // ---- views --------------------------------------------------------------------------------
@@ -229,9 +270,12 @@
       const q = s.question;
       const value = s.my_answer ? s.my_answer.value : pending;
       const input = INPUTS[q.input];
+      let body;
+      if (MULTI.includes(q.input)) body = input(q, s);
+      else body = value ? lockedIn(q, value) : (input ? input(q, s) : null);
       return [
         ...header(s),
-        value ? lockedIn(q, value) : (input ? input(q) : null),
+        body,
         lastError ? el('p', { class: 'flash flash-error' }, lastError) : null,
       ].flat();
     },
@@ -296,6 +340,13 @@
       if (err || !res || !res.ok) {
         lastError = err ? t('No response from the server. Try again.') : (res && res.error) || t('Something went wrong.');
         if (!res || res.code !== 'already_answered') pending = null;
+        renderedKey = null;
+        if (lastState) render(lastState);
+      } else if (MULTI.includes(q.input)) {
+        // Ready for the next answer.
+        pending = null;
+        sentValue = res.value;
+        delete draft.text; delete draft.word;
         renderedKey = null;
         if (lastState) render(lastState);
       }

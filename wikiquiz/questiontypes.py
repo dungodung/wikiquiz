@@ -14,7 +14,10 @@ choice      {"options": [option id, ...]}            single_choice, multi_select
                                                      true_false, poll_choice, yes_no
 text        {"text": "..."} (short)                  type_answer
 words       {"words": ["...", ...]}                  word_cloud
-longtext    {"text": "..."}                          open_text
+longtext    {"texts": [{"text": "...", "at": ms}]}   open_text  (older rows: {"text": "..."})
+
+Word clouds and open answers take several answers per person, sent one at a time
+(settings.entries is the most a person may send; None means no limit).
 number      {"number": 12.5}                         number_guess, number
 slider      {"number": 7}                            scale
 order       {"order": [option id, ...]}              ordering, ranking
@@ -72,7 +75,8 @@ POLL_TYPES = [k for k, v in TYPES.items() if not v.scored]
 MAX_SHORT = 60
 MAX_WORD = 25
 MAX_LONG = 500
-MAX_ENTRIES = 3
+MAX_ENTRIES = 100  # per person, also when the quiz says "no limit"
+DEFAULT_WORD_ENTRIES = 3
 MAX_NUMBER = 1e12
 MAX_SCALE_SPAN = 100
 MAX_TEXTS_SHOWN = 200
@@ -134,9 +138,9 @@ def clean_settings(type_: str, raw) -> dict:
         out["max"] = int(hi) if hi is not None else 10
         out["min_label"] = _text(raw.get("min_label", ""), 60)
         out["max_label"] = _text(raw.get("max_label", ""), 60)
-    elif type_ == "word_cloud":
+    elif type_ in ("word_cloud", "open_text"):
         n = _num(raw.get("entries"), 1, MAX_ENTRIES)
-        out["entries"] = int(n) if n is not None else MAX_ENTRIES
+        out["entries"] = int(n) if n is not None else None
     return out
 
 
@@ -200,14 +204,13 @@ def parse_answer(question, data: dict) -> dict:
             text = " ".join(text.split())
         if not text:
             raise AnswerError(N_("Type an answer first."))
-        return {"text": text}
+        return {"text": text} if qt.input == "text" else {"texts": [{"text": text}]}
     if qt.input == "words":
         raw = data.get("words")
         if isinstance(raw, str):
             raw = [raw]
         if not isinstance(raw, list):
             raise AnswerError(N_("Type an answer first."))
-        entries = (question.settings or {}).get("entries", MAX_ENTRIES)
         words = []
         for w in raw:
             w = " ".join(w.split())[:MAX_WORD] if isinstance(w, str) else ""
@@ -215,7 +218,7 @@ def parse_answer(question, data: dict) -> dict:
                 words.append(w)
         if not words:
             raise AnswerError(N_("Type an answer first."))
-        return {"words": words[:entries]}
+        return {"words": words[:entry_limit(question)]}
     if qt.input in ("number", "slider"):
         n = _num(data.get("number"), -math.inf, math.inf)
         if n is None or abs(n) > MAX_NUMBER:
@@ -238,6 +241,47 @@ def parse_answer(question, data: dict) -> dict:
             raise AnswerError(N_("Tap the map to place your pin."))
         return {"lat": round(lat, 4), "lon": round(lon, 4)}
     raise AnswerError(N_("Unknown answer."))
+
+
+def entry_limit(question) -> int:
+    """How many answers one person may send to a word cloud or open-answers question."""
+    n = (question.settings or {}).get("entries")
+    return min(n, MAX_ENTRIES) if isinstance(n, int) and n > 0 else MAX_ENTRIES
+
+
+def entry_count(value: dict | None) -> int:
+    value = value or {}
+    if "words" in value:
+        return len(value["words"])
+    return len(_texts(value))
+
+
+def _texts(value: dict) -> list[dict]:
+    if "texts" in value:
+        return value["texts"]
+    return [{"text": value["text"], "at": 0}] if value.get("text") else []
+
+
+def add_entries(question, old: dict | None, new: dict, at_ms: int) -> dict:
+    """Add a newly sent answer (from parse_answer) to what the person sent before.
+
+    Raises AnswerError when the person has used up their answers or sent nothing new."""
+    limit = entry_limit(question)
+    if entry_count(old) >= limit:
+        raise AnswerError(N_("You already answered."))
+    if "words" in new:
+        words = list((old or {}).get("words", []))
+        seen = {normalize_text(w) for w in words}
+        fresh = [w for w in new["words"] if normalize_text(w) not in seen]
+        if not fresh:
+            raise AnswerError(N_("You already sent that."))
+        return {"words": (words + fresh)[:limit]}
+    texts = [dict(x) for x in _texts(old or {})]
+    for x in new["texts"]:
+        if any(y["text"] == x["text"] for y in texts):
+            raise AnswerError(N_("You already sent that."))
+        texts.append({"text": x["text"], "at": at_ms})
+    return {"texts": texts[:limit]}
 
 
 def response_value(response) -> dict | None:
@@ -358,8 +402,9 @@ def hidden_key_word(word: str) -> str:
     return "w:" + normalize_text(word)
 
 
-def hidden_key_response(response_id: int) -> str:
-    return f"r:{response_id}"
+def hidden_key_response(response_id: int, index: int = 0) -> str:
+    """Key for one open answer: the response, and which of the person's answers it is."""
+    return f"r:{response_id}:{index}"
 
 
 def summarize(question, responses, hidden: set[str] | frozenset = frozenset()) -> dict:
@@ -397,9 +442,15 @@ def summarize(question, responses, hidden: set[str] | frozenset = frozenset()) -
         items.sort(key=lambda d: (-d[1], d[0]))
         out["words"] = items[:MAX_WORDS_SHOWN]
     elif qt.input == "longtext":
-        texts = [{"id": r.id, "text": v["text"]} for r, v in rows if hidden_key_response(r.id) not in hidden]
-        texts.sort(key=lambda d: -d["id"])  # newest first
-        out["texts"] = texts[:MAX_TEXTS_SHOWN]
+        texts = []
+        for r, v in rows:
+            for i, x in enumerate(_texts(v)):
+                key = hidden_key_response(r.id, i)
+                # "r:<id>" is how one answer was hidden before people could send several.
+                if key not in hidden and not (i == 0 and f"r:{r.id}" in hidden):
+                    texts.append((x.get("at") or 0, r.id, i, x["text"]))
+        texts.sort(reverse=True)  # newest first
+        out["texts"] = [{"id": f"{rid}:{i}", "text": text} for _at, rid, i, text in texts[:MAX_TEXTS_SHOWN]]
     elif qt.input in ("number", "slider"):
         values = [float(v["number"]) for _r, v in rows]
         out.update(_stats(values))
