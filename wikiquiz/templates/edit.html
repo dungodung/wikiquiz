@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ _('Edit: {title}', title=quiz.title or _('Untitled quiz')) }} · WikiQuiz{% endblock %}
+{% block title %}{{ _('Edit: {title}', title=quiz.title or (_('Untitled poll') if quiz.is_poll else _('Untitled quiz'))) }} · WikiQuiz{% endblock %}
 {% block content %}
 <div class="editor-toolbar">
   <span id="save-status" class="save-status" aria-live="polite">{{ _('All changes saved') }}</span>
@@ -13,9 +13,11 @@
 <div id="editor" data-quiz-id="{{ quiz.id }}"></div>
 <script id="quiz-data" type="application/json">{{ data|tojson }}</script>
 <script id="quiz-languages" type="application/json">{{ quiz_languages|tojson }}</script>
+<script id="question-types" type="application/json">{{ question_types|tojson }}</script>
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='vendor/Sortable.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/common.js', v=version) }}"></script>
+<script src="{{ url_for('static', filename='js/map.js', v=version) }}"></script>
 <script src="{{ url_for('static', filename='js/editor.js', v=version) }}"></script>
 {% endblock %}

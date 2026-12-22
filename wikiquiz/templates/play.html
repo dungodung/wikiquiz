@@ -5,10 +5,15 @@
 {% block footer %}{% endblock %}
 {% block main_class %}{% endblock %}
 {% block content %}
-<div class="play" id="play" data-game-id="{{ game.id }}" data-content-lang="{{ quiz.language }}">
+<div class="play" id="play" data-game-id="{{ game.id }}" data-content-lang="{{ quiz.language }}" data-kind="{{ quiz.kind }}">
   <div class="play-top">
-    <span id="me-name">{{ player.name }}</span>
-    <span class="score" id="me-score">{{ _n('{n} pt', '{n} pts', player.score) }}</span>
+    {% if quiz.is_poll %}
+      <span lang="{{ quiz.language }}" dir="auto">{{ quiz.title }}</span>
+      <span class="score hidden" id="me-score"></span>
+    {% else %}
+      <span id="me-name">{{ player.name }}</span>
+      <span class="score" id="me-score">{{ _n('{n} pt', '{n} pts', player.score) }}</span>
+    {% endif %}
   </div>
   <div id="stage" class="stack"><p class="muted center">{{ _('Connecting…') }}</p></div>
 </div>
@@ -17,6 +22,7 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/common.js', v=version) }}"></script>
+<script src="{{ url_for('static', filename='js/map.js', v=version) }}"></script>
 <script src="{{ url_for('static', filename='js/live.js', v=version) }}"></script>
 <script src="{{ url_for('static', filename='js/play.js', v=version) }}"></script>
 {% endblock %}

@@ -7,7 +7,7 @@ A free, open-source live quiz platform for Wikimedians, running on
 - Every quiz has a permanent, shareable join link and QR code. Players join from any device, pick a name, and answer. They don't need an account.
 - The quizmaster starts the quiz, moves through it, and ends it. The top scorers are shown after each section.
 - Quizzes are organised into sections. Sections and questions can be illustrated with Wikimedia Commons images, with attribution shown.
-- Questions are multiple choice with one correct answer. Points are higher for faster answers, and the data model leaves room for more question types.
+- When creating, choose a **quiz** (scored, with a leaderboard) or a **poll** (anonymous, no points, results live on the screen, like Mentimeter). See [Question types](#question-types).
 - Quizzes can be built in the editor or imported from a Google Doc.
 - A quiz can be shared with other registered WikiQuiz users, who can then edit and host it.
 - The interface is available in English, German, French, Italian, Spanish and Serbian (Cyrillic and Latin), with light and dark themes. Logged-in users pick their language and theme under **Preferences** (⚙ next to their name). The default is English, and the theme follows the device.
@@ -26,6 +26,37 @@ A free, open-source live quiz platform for Wikimedians, running on
 4. A correct answer earns between 100% (instant) and 50% (at the buzzer) of the question's points (1000 by default). Ties are broken by total time spent on correct answers.
 5. Results of past games are listed on the quiz's Host page.
 6. The host screen plays quiet background music, turned down while a question is on screen. The **♪ Music** button and slider in the bottom bar turn it off or change the volume, and the setting is remembered in the browser. Browsers block sound until the page is clicked, so the music starts on your first click. The tracks are by Kevin MacLeod (CC BY 3.0) and stream from Wikimedia Commons, and the playing track is credited on screen. Change the list in `wikiquiz/static/js/music.js`.
+
+## Question types
+
+**Quiz questions** (scored; faster answers earn more):
+
+| Type | Players… | Scoring |
+|---|---|---|
+| Single choice | pick one answer | the one correct answer |
+| Multiple select | pick every answer they think is right | only the exact set of correct answers |
+| True or false | pick one of two | like single choice |
+| Type the answer | type a short answer | matches any accepted answer, ignoring case, accents and punctuation |
+| Put in order | sort shuffled items | shared out by how many items are in the right place |
+| Guess the number | enter a number | full points within the tolerance, fewer up to three times as far |
+| Find on the map | tap a world map | full points within the radius, fewer up to three times as far |
+
+**Poll questions** (no points; the screen shows the answers live as they come in). They can be used in polls and, unscored, in quizzes:
+
+| Type | Participants… | The screen shows |
+|---|---|---|
+| Multiple choice | pick one answer (or several, if allowed) | a count per answer |
+| Yes or no | pick one of two | a count per answer |
+| Word cloud | give up to 1–3 words | a word cloud; frequent words are bigger |
+| Open answers | write a longer answer | a wall of answer cards, newest first |
+| Scale | choose a value on a slider (with end labels) | a histogram with average and median |
+| Ranking | put items in their own order | the average ranking |
+| Pins on a map | tap a world map | every pin on the map |
+| Number | enter a number (with an optional unit) | a histogram with average, median and range |
+
+The quizmaster can hide a word or an answer card from the screen (hover over it and click ×), for example if it is rude. Removing a player also removes their answers from the results.
+
+Polls skip section intros and leaderboards, have no time limit by default (0 = no limit, the quizmaster closes voting), don't close by themselves when everyone has answered, and participants join without a name. The results page lists the answers to every question. The world map is a simplified copy of [BlankMap-Equirectangular.svg](https://commons.wikimedia.org/wiki/File:BlankMap-Equirectangular.svg) (CC0).
 
 ## Local development
 

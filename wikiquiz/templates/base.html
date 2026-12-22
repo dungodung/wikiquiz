@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="wq-map" content="{{ url_for('static', filename='img/world-map.svg', v=version) }}">
   {% if theme == 'auto' %}<meta name="color-scheme" content="light dark">{% else %}<meta name="color-scheme" content="{{ theme }}">{% endif %}
   <title>{% block title %}WikiQuiz{% endblock %}</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">

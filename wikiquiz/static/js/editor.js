@@ -19,11 +19,54 @@
   function keyed(obj) { obj._k = obj._k || newKey(); byKey.set(obj._k, obj); return obj; }
   state.sections.forEach(s => { keyed(s); s.questions.forEach(q => { keyed(q); q.options.forEach(keyed); }); });
 
-  const blankOption = () => keyed({ id: null, text: '', correct: false });
+  // {type: {input, scored, options, fixed_options, multiple}} (questiontypes.TYPES)
+  const TYPES = JSON.parse(document.getElementById('question-types').textContent);
+  const isPoll = state.kind === 'poll';
+  state.sections.forEach(s => s.questions.forEach(q => { q.settings = q.settings || {}; }));
+
+  const blankOption = (text, correct) => keyed({ id: null, text: text || '', correct: !!correct });
   const blankQuestion = () => keyed({
-    id: null, type: 'single_choice', text: '', image: '', time_limit: null, points: 1000,
-    options: [blankOption(), blankOption(), blankOption()],
+    id: null, type: isPoll ? 'poll_choice' : 'single_choice', text: '', image: '', time_limit: null, points: 1000,
+    settings: {}, options: [blankOption(), blankOption(), blankOption()],
   });
+
+  const TYPE_LABELS = {
+    single_choice: t('Single choice'),
+    multi_select: t('Multiple select'),
+    true_false: t('True or false'),
+    type_answer: t('Type the answer'),
+    ordering: t('Put in order'),
+    number_guess: t('Guess the number'),
+    map_pin: t('Find on the map'),
+    poll_choice: t('Multiple choice'),
+    yes_no: t('Yes or no'),
+    word_cloud: t('Word cloud'),
+    open_text: t('Open answers'),
+    scale: t('Scale'),
+    ranking: t('Ranking'),
+    map: t('Pins on a map'),
+    number: t('Number'),
+  };
+
+  /* Change a question's type, keeping what still makes sense. */
+  function setType(q, type) {
+    const spec = TYPES[type];
+    q.type = type;
+    if (spec.fixed_options && q.options.length !== spec.fixed_options) {
+      q.options = type === 'true_false'
+        ? [blankOption(t('True'), true), blankOption(t('False'))]
+        : [blankOption(t('Yes')), blankOption(t('No'))];
+    }
+    if (spec.options && !q.options.length) {
+      q.options = spec.input === 'text' ? [blankOption()] : [blankOption(), blankOption(), blankOption()];
+    }
+    if (spec.scored && spec.input === 'choice' && !spec.multiple) {
+      let seen = false;
+      q.options.forEach(o => { if (o.correct && seen) o.correct = false; seen = seen || o.correct; });
+    }
+    if (type === 'scale') q.settings = Object.assign({ min: 1, max: 10 }, q.settings);
+    if (type === 'word_cloud' && !q.settings.entries) q.settings.entries = 3;
+  }
   const blankSection = (n) => keyed({ id: null, title: t('Section {n}', { n }), description: '', image: '', questions: [blankQuestion()] });
 
   // ---- saving --------------------------------------------------------------
@@ -48,10 +91,10 @@
       return out;
     };
     return {
-      title: state.title, description: state.description, language: state.language,
+      title: state.title, description: state.description, language: state.language, kind: state.kind,
       default_time_limit: state.default_time_limit,
       sections: state.sections.map(s => Object.assign(strip(s, ['title', 'description', 'image']), {
-        questions: s.questions.map(q => Object.assign(strip(q, ['type', 'text', 'image', 'time_limit', 'points']), {
+        questions: s.questions.map(q => Object.assign(strip(q, ['type', 'text', 'image', 'time_limit', 'points', 'settings']), {
           options: q.options.map(o => strip(o, ['text', 'correct'])),
         })),
       })),
@@ -118,11 +161,17 @@
   }
 
   function numberInput(obj, field, attrs) {
+    const decimal = attrs && attrs.decimal;
     return el('input', Object.assign({
-      type: 'number', inputmode: 'numeric',
+      type: 'number', inputmode: decimal ? 'decimal' : 'numeric', step: decimal ? 'any' : undefined,
       value: obj[field] === null || obj[field] === undefined ? '' : obj[field],
-      oninput: e => { const v = e.target.value.trim(); obj[field] = v === '' ? null : parseInt(v, 10); changed(); },
-    }, attrs || {}));
+      oninput: e => {
+        const v = e.target.value.trim();
+        obj[field] = v === '' ? null : (decimal ? parseFloat(v) : parseInt(v, 10));
+        if (attrs && attrs.onchanged) attrs.onchanged();
+        changed();
+      },
+    }, attrs || {}, { decimal: undefined, onchanged: undefined }));
   }
 
   function imageField(obj, label) {
@@ -178,18 +227,30 @@
   function render() {
     let qn = 0;
     const meta = el('section', { class: 'card quiz-meta' },
-      el('label', {}, t('Quiz title'), textInput(state, 'title', { maxlength: 255, placeholder: t('e.g. {example}', { example: 'Wiki Loves Trivia 2026' }) })),
+      el('label', {}, isPoll ? t('Poll title') : t('Quiz title'), textInput(state, 'title', { maxlength: 255, placeholder: t('e.g. {example}', { example: 'Wiki Loves Trivia 2026' }) })),
       el('label', {}, t('Description (optional)'), textInput(state, 'description', { multiline: true, rows: 2 })),
       el('div', { class: 'grid-2' },
         languageField(),
         el('label', {}, t('Default time per question (seconds)'),
-          numberInput(state, 'default_time_limit', { min: 5, max: 600, placeholder: '20' }))));
+          numberInput(state, 'default_time_limit', { min: 0, max: 600, placeholder: isPoll ? '0' : '20' }),
+          el('span', { class: 'muted small' }, t('0 = no time limit: answering stays open until you close it.')))),
+      isPoll ? el('p', { class: 'muted small', style: 'margin:0' },
+        t('This is a poll: answers are anonymous, nobody scores points, and the results appear live on the screen.')) : null);
 
+    // Polls have no sections to speak of (no section intros or leaderboards): one plain list.
+    const flat = isPoll && state.sections.length === 1;
     const sectionsBox = el('div', { id: 'sections' }, state.sections.map((s, si) => {
       const qlist = el('div', { class: 'question-list', dataset: { k: s._k } }, s.questions.map((q, qi) => {
         qn += 1;
         return renderQuestion(s, q, qn);
       }));
+      if (flat) {
+        return el('section', { class: 'card section-card flat', dataset: { k: s._k } }, qlist,
+          el('button', {
+            class: 'btn btn-small', type: 'button',
+            onclick: () => { s.questions.push(blankQuestion()); changed(); render(); focusLast(s); },
+          }, '+ ' + t('Add question')));
+      }
       return el('section', { class: 'card section-card', dataset: { k: s._k } },
         el('div', { class: 'section-head' },
           el('span', { class: 'drag section-drag', title: t('Drag to reorder'), 'aria-hidden': 'true' }, '⠿'),
@@ -218,7 +279,7 @@
       onclick: () => { state.sections.push(blankSection(state.sections.length + 1)); changed(); render(); },
     }, '+ ' + t('Add section'));
 
-    root.replaceChildren(meta, sectionsBox, addSection);
+    root.replaceChildren(...[meta, sectionsBox, flat ? null : addSection].filter(Boolean));
     setupSortables();
     showProblems();
   }
@@ -229,22 +290,131 @@
     if (node) node.focus();
   }
 
-  function renderQuestion(section, q, number) {
+  function typeSelect(q) {
+    const option = type => el('option', { value: type, selected: type === q.type }, TYPE_LABELS[type] || type);
+    const types = Object.keys(TYPES);
+    const quiz = types.filter(k => TYPES[k].scored), poll = types.filter(k => !TYPES[k].scored);
+    return el('select', {
+      class: 'type-select', 'aria-label': t('Question type'), title: t('Question type'),
+      onchange: e => { setType(q, e.target.value); changed(); render(); },
+    }, isPoll
+      ? poll.map(option)
+      : [el('optgroup', { label: t('Quiz questions (scored)') }, quiz.map(option)),
+        el('optgroup', { label: t('Opinion questions (no points)') }, poll.map(option))]);
+  }
+
+  function optionRows(q) {
+    const spec = TYPES[q.type];
     const radioName = 'correct-' + q._k;
-    const options = el('div', { class: 'options' }, q.options.map((o, oi) =>
-      el('div', { class: 'option-row' + (o.correct ? ' correct' : ''), dataset: { k: o._k } },
-        el('span', { class: 'drag option-drag', title: t('Drag to reorder'), 'aria-hidden': 'true' }, '⠿'),
-        el('input', {
+    const scoredChoice = spec.scored && spec.input === 'choice';
+    const placeholder = oi => spec.input === 'text' ? t('Accepted answer')
+      : spec.input === 'order' ? t('Item {n}', { n: oi + 1 }) : t('Answer {letter}', { letter: WQ.LETTERS[oi] });
+    const marker = (o, oi) => {
+      if (scoredChoice && spec.multiple) {
+        return el('input', {
+          type: 'checkbox', checked: o.correct, title: t('Correct answer'), 'aria-label': t('Mark answer {n} as correct', { n: oi + 1 }),
+          onchange: e => { o.correct = e.target.checked; changed(); render(); },
+        });
+      }
+      if (scoredChoice) {
+        return el('input', {
           type: 'radio', name: radioName, checked: o.correct, title: t('Correct answer'),
           'aria-label': t('Mark answer {n} as correct', { n: oi + 1 }),
           onchange: () => { q.options.forEach(x => { x.correct = x === o; }); changed(); render(); },
-        }),
-        textInput(o, 'text', { maxlength: 500, placeholder: t('Answer {letter}', { letter: WQ.LETTERS[oi] }), 'aria-label': t('Answer {letter}', { letter: WQ.LETTERS[oi] }) }),
-        el('button', {
+        });
+      }
+      return el('span', { class: 'option-mark' }, spec.input === 'order' ? (oi + 1) + '.' : spec.input === 'text' ? '✓' : WQ.LETTERS[oi]);
+    };
+    return el('div', { class: 'options' }, q.options.map((o, oi) =>
+      el('div', { class: 'option-row' + (scoredChoice && o.correct ? ' correct' : ''), dataset: { k: o._k } },
+        el('span', { class: 'drag option-drag', title: t('Drag to reorder'), 'aria-hidden': 'true' }, '⠿'),
+        marker(o, oi),
+        textInput(o, 'text', { maxlength: 500, placeholder: placeholder(oi), 'aria-label': placeholder(oi) }),
+        spec.fixed_options ? null : el('button', {
           class: 'icon-btn', type: 'button', title: t('Remove answer'), 'aria-label': t('Remove answer {letter}', { letter: WQ.LETTERS[oi] }),
           onclick: () => { q.options.splice(oi, 1); changed(); render(); },
         }, '✕'))));
+  }
 
+  /* Hint and type-specific fields under the question text. */
+  function typeFields(q) {
+    const spec = TYPES[q.type];
+    const st = q.settings;
+    const hint = text => el('p', { class: 'muted small type-hint' }, text);
+    const parts = [];
+    const field = (label, input, cls) => el('label', { class: cls }, label, input);
+    switch (q.type) {
+      case 'multi_select': parts.push(hint(t('Players pick every answer they think is right; they score only if they pick exactly the right ones.'))); break;
+      case 'type_answer': parts.push(hint(t('Players type their answer. Case, accents and punctuation are ignored. Add other spellings as extra accepted answers.'))); break;
+      case 'ordering': parts.push(hint(t('Enter the items in the right order; players see them shuffled. Points are shared out by how many items are in the right place.'))); break;
+      case 'ranking': parts.push(hint(t('Participants put the items in their own order; the screen shows the average ranking.'))); break;
+      case 'poll_choice':
+        parts.push(el('label', { class: 'radio' },
+          el('input', { type: 'checkbox', checked: !!st.multiple, onchange: e => { st.multiple = e.target.checked; changed(); } }),
+          t('Participants can pick several answers')));
+        break;
+      case 'word_cloud':
+        parts.push(hint(t('Short answers appear as a word cloud; words given more often are bigger.')),
+          el('div', { class: 'question-settings' },
+            field(t('Answers per person'), el('select', {
+              onchange: e => { st.entries = parseInt(e.target.value, 10); changed(); },
+            }, [1, 2, 3].map(n => el('option', { value: n, selected: (st.entries || 3) === n }, n))))));
+        break;
+      case 'open_text': parts.push(hint(t('Longer answers appear on the screen as a list of cards, newest first.'))); break;
+      case 'scale':
+        parts.push(el('div', { class: 'question-settings' },
+          field(t('Lowest value'), numberInput(st, 'min', { min: -1000, max: 1000, placeholder: '1' })),
+          field(t('Highest value'), numberInput(st, 'max', { min: -1000, max: 1000, placeholder: '10' })),
+          field(t('Label for the lowest value'), textInput(st, 'min_label', { maxlength: 60, placeholder: t('e.g. {example}', { example: t('Not at all') }) })),
+          field(t('Label for the highest value'), textInput(st, 'max_label', { maxlength: 60, placeholder: t('e.g. {example}', { example: t('Completely') }) }))));
+        break;
+      case 'number_guess':
+        parts.push(hint(t('Full points within the tolerance, fewer points up to three times as far, nothing beyond.')),
+          el('div', { class: 'question-settings' },
+            field(t('Correct number'), numberInput(st, 'answer', { decimal: true })),
+            field(t('Tolerance (±)'), numberInput(st, 'tolerance', { decimal: true, min: 0, placeholder: '0' })),
+            field(t('Unit (optional)'), textInput(st, 'unit', { maxlength: 20, placeholder: t('e.g. {example}', { example: 'km' }) }))));
+        break;
+      case 'number':
+        parts.push(hint(t('Participants enter a number; the screen shows the spread, average and median.')),
+          el('div', { class: 'question-settings' },
+            field(t('Unit (optional)'), textInput(st, 'unit', { maxlength: 20, placeholder: t('e.g. {example}', { example: 'km' }) }))));
+        break;
+      case 'map_pin': {
+        const latIn = numberInput(st, 'lat', { decimal: true, min: -90, max: 90, onchanged: () => map.setTarget(target()) });
+        const lonIn = numberInput(st, 'lon', { decimal: true, min: -180, max: 180, onchanged: () => map.setTarget(target()) });
+        const target = () => ({ lat: st.lat, lon: st.lon, radius_km: st.radius_km || 500 });
+        const map = WQ.map.create({
+          zoom: true, target: target(),
+          onPick: (lat, lon) => {
+            st.lat = lat; st.lon = lon; latIn.value = lat; lonIn.value = lon;
+            map.setPin(null); map.setTarget(target()); changed();
+          },
+        });
+        parts.push(hint(t('Click the map to set the right place. Full points within the radius, fewer points up to three times as far.')),
+          map.node,
+          el('div', { class: 'question-settings' },
+            field(t('Latitude'), latIn), field(t('Longitude'), lonIn),
+            field(t('Radius (km)'), numberInput(st, 'radius_km', { min: 1, max: 20000, placeholder: '500', onchanged: () => map.setTarget(target()) }))));
+        break;
+      }
+      case 'map': parts.push(hint(t('Participants place a pin on a world map; the screen shows all the pins.'))); break;
+    }
+    if (spec.options) {
+      parts.push(optionRows(q));
+      if (!spec.fixed_options && q.options.length < MAX_OPTIONS) {
+        parts.push(el('button', {
+          class: 'btn btn-small', type: 'button', style: 'margin-top:6px',
+          onclick: () => { q.options.push(blankOption('', spec.input === 'text')); changed(); render(); },
+        }, '+ ' + (spec.input === 'text' ? t('Add accepted answer') : spec.input === 'order' ? t('Add item') : t('Add answer'))));
+      }
+    }
+    return parts;
+  }
+
+  function renderQuestion(section, q, number) {
+    const spec = TYPES[q.type] || TYPES.single_choice;
+    const scored = spec.scored && !isPoll;
     return el('div', { class: 'question-card', dataset: { k: q._k } },
       el('div', { class: 'question-head' },
         el('span', { class: 'drag question-drag', title: t('Drag to reorder (also between sections)'), 'aria-hidden': 'true' }, '⠿'),
@@ -254,7 +424,10 @@
         el('button', {
           class: 'icon-btn', type: 'button', title: t('Duplicate question'), 'aria-label': t('Duplicate question'),
           onclick: () => {
-            const copy = keyed(Object.assign({}, q, { id: null, _k: null, options: q.options.map(o => keyed(Object.assign({}, o, { id: null, _k: null }))) }));
+            const copy = keyed(Object.assign({}, q, {
+              id: null, _k: null, settings: Object.assign({}, q.settings),
+              options: q.options.map(o => keyed(Object.assign({}, o, { id: null, _k: null }))),
+            }));
             section.questions.splice(section.questions.indexOf(q) + 1, 0, copy); changed(); render();
           },
         }, '⧉'),
@@ -262,18 +435,15 @@
           class: 'icon-btn', type: 'button', title: t('Delete question'), 'aria-label': t('Delete question'),
           onclick: () => { section.questions.splice(section.questions.indexOf(q), 1); changed(); render(); },
         }, '🗑')),
-      options,
-      q.options.length < MAX_OPTIONS ? el('button', {
-        class: 'btn btn-small', type: 'button', style: 'margin-top:6px',
-        onclick: () => { q.options.push(blankOption()); changed(); render(); },
-      }, '+ ' + t('Add answer')) : null,
-      el('details', { class: 'more', open: !!(q.image || q.time_limit || (q.points !== 1000 && q.points !== null)) || undefined },
-        el('summary', {}, t('Image, time & points')),
+      el('div', { class: 'type-row' }, typeSelect(q), !spec.scored && !isPoll ? el('span', { class: 'muted small' }, t('no points')) : null),
+      typeFields(q),
+      el('details', { class: 'more', open: !!(q.image || q.time_limit !== null || (scored && q.points !== 1000 && q.points !== null)) || undefined },
+        el('summary', {}, scored ? t('Image, time & points') : t('Image & time')),
         el('div', { class: 'stack' },
           imageField(q, t('Question image')),
           el('div', { class: 'question-settings' },
-            el('label', {}, t('Time limit (s)'), numberInput(q, 'time_limit', { min: 5, max: 600, placeholder: t('default ({n})', { n: state.default_time_limit || 20 }) })),
-            el('label', {}, t('Points'), numberInput(q, 'points', { min: 0, max: 100000, placeholder: '1000' }))))));
+            el('label', {}, t('Time limit (s)'), numberInput(q, 'time_limit', { min: 0, max: 600, placeholder: t('default ({n})', { n: state.default_time_limit === null || state.default_time_limit === undefined ? 20 : state.default_time_limit }) })),
+            scored ? el('label', {}, t('Points'), numberInput(q, 'points', { min: 0, max: 100000, placeholder: '1000' })) : null))));
   }
 
   // ---- drag & drop -----------------------------------------------------------

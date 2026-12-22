@@ -129,7 +129,7 @@ def test_full_game(setup):
 
     assert answer(socks["Ana"], ps, "right") == {"ok": True}
     ana = last_state(socks["Ana"])
-    assert set(ana["my_answer"]) == {"option_id"}  # correctness not leaked before reveal
+    assert set(ana["my_answer"]) == {"option_id", "value"}  # correctness not leaked before reveal
     assert ana["me"]["score"] == 0 and ana["me"]["rank"] is None
     assert answer(socks["Ana"], ps, "wrong") == {"ok": False, "error": "You already answered.", "code": "already_answered"}
     assert last_state(host)["answered"] == 1
@@ -142,7 +142,9 @@ def test_full_game(setup):
     assert s["next_label"] == "Next question"
     ana = last_state(socks["Ana"])
     assert ana["my_answer"]["correct"] is True and 900 < ana["my_answer"]["points"] <= 1000
-    assert last_state(socks["Bojan"])["my_answer"] == {"option_id": option_id(s, "wrong"), "correct": False, "points": 0}
+    wrong = option_id(s, "wrong")
+    assert last_state(socks["Bojan"])["my_answer"] == {
+        "option_id": wrong, "value": {"options": [wrong]}, "correct": False, "points": 0}
 
     s = next_(host, "reveal")
     assert s["question"]["text"] == "Q2"

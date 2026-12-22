@@ -4,6 +4,7 @@ import secrets
 from datetime import datetime, timezone
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     DateTime,
@@ -33,7 +34,7 @@ def _sqlite_foreign_keys(dbapi_connection, _record):
         cur.close()
 
 
-QUESTION_TYPES = ("single_choice",)
+QUIZ_KINDS = ("quiz", "poll")
 
 
 class User(db.Model):
@@ -60,6 +61,9 @@ class Quiz(db.Model):
     title: Mapped[str] = mapped_column(String(255), default="")
     description: Mapped[str] = mapped_column(Text, default="")
     join_code: Mapped[str] = mapped_column(String(16), unique=True)
+    # "quiz" (scored, with a leaderboard) or "poll" (anonymous, results only).
+    kind: Mapped[str] = mapped_column(String(8), default="quiz", server_default="quiz")
+    # Seconds; 0 = no time limit (the quizmaster closes the question).
     default_time_limit: Mapped[int] = mapped_column(Integer, default=20)
     # Language the quiz is written in (i18n.QUIZ_LANGUAGES). If WikiQuiz has an
     # interface in that language, players and the projector screen use it.
@@ -93,6 +97,10 @@ class Quiz(db.Model):
         from .i18n import normalize
 
         return normalize(self.language)
+
+    @property
+    def is_poll(self) -> bool:
+        return self.kind == "poll"
 
     def active_game(self) -> Game | None:
         for g in reversed(self.games):
@@ -136,10 +144,13 @@ class Question(db.Model):
     id: Mapped[int] = mapped_column(primary_key=True)
     section_id: Mapped[int] = mapped_column(ForeignKey("sections.id", ondelete="CASCADE"), index=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
+    # A key of questiontypes.TYPES.
     type: Mapped[str] = mapped_column(String(32), default="single_choice")
     text: Mapped[str] = mapped_column(Text, default="")
     image: Mapped[str] = mapped_column(String(255), default="")
-    # None = use the quiz's default_time_limit.
+    # Type-specific settings (questiontypes.clean_settings); None = defaults.
+    settings: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # None = use the quiz's default_time_limit; 0 = no time limit.
     time_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
     points: Mapped[int] = mapped_column(Integer, default=1000)
 
@@ -152,7 +163,8 @@ class Question(db.Model):
     )
 
     def effective_time_limit(self) -> int:
-        return self.time_limit or self.section.quiz.default_time_limit
+        """Seconds; 0 = no time limit."""
+        return self.time_limit if self.time_limit is not None else self.section.quiz.default_time_limit
 
     def correct_option(self) -> AnswerOption | None:
         return next((o for o in self.options if o.is_correct), None)
@@ -187,7 +199,10 @@ class Game(db.Model):
     question_idx: Mapped[int] = mapped_column(Integer, default=-1)
     current_question_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     question_started_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # None while a question with no time limit is open.
     question_deadline_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Answers the quizmaster hid from the screen: {"<question id>": [questiontypes.hidden_key_*]}.
+    hidden: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -224,9 +239,12 @@ class Response(db.Model):
     id: Mapped[int] = mapped_column(primary_key=True)
     player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"))
     question_id: Mapped[int] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), index=True)
+    # The chosen option of a single-answer choice question (kept for simple counting).
     option_id: Mapped[int | None] = mapped_column(
         ForeignKey("answer_options.id", ondelete="SET NULL"), nullable=True
     )
+    # The answer, shaped by the question type's input (see questiontypes).
+    value: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     elapsed_ms: Mapped[int] = mapped_column(Integer, default=0)
     correct: Mapped[bool] = mapped_column(Boolean, default=False)
     points: Mapped[int] = mapped_column(Integer, default=0)

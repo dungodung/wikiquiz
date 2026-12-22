@@ -9,25 +9,26 @@
   </section>
 {% else %}
   <div class="page-head">
-    <h1>{{ _('My quizzes') }}</h1>
+    <h1>{{ _('My quizzes and polls') }}</h1>
     <div class="actions">
       <form method="post" action="{{ url_for('quizzes.new') }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="btn btn-primary">+ {{ _('New quiz') }}</button>
+        <button class="btn btn-primary" name="kind" value="quiz" title="{{ _('Questions with right answers, points and a leaderboard') }}">+ {{ _('New quiz') }}</button>
+        <button class="btn btn-primary" name="kind" value="poll" title="{{ _('Anonymous questions whose answers appear live on the screen: votes, word clouds, scales, maps…') }}">+ {{ _('New poll') }}</button>
       </form>
       <a class="btn" href="{{ url_for('quizzes.import_gdoc') }}">{{ _('Import from Google Docs') }}</a>
     </div>
   </div>
   {% if not quizzes %}
-    <p class="empty">{{ _('You have no quizzes yet.') }}</p>
+    <p class="empty">{{ _('You have no quizzes or polls yet.') }}</p>
   {% else %}
     <ul class="quiz-list">
     {% for q in quizzes %}
       <li class="card quiz-card">
         <div class="quiz-card-main">
-          <h2>{{ q.title or _('Untitled quiz') }}</h2>
+          <h2>{% if q.is_poll %}<span class="kind-badge">{{ _('Poll') }}</span> {% endif %}{{ q.title or (_('Untitled poll') if q.is_poll else _('Untitled quiz')) }}</h2>
           <p class="muted small">
-            {{ _n('{n} section', '{n} sections', q.sections|length) }} ·
+            {% if not q.is_poll %}{{ _n('{n} section', '{n} sections', q.sections|length) }} ·{% endif %}
             {{ _n('{n} question', '{n} questions', q.question_count) }} ·
             <span title="{{ _('Quiz language') }}">{{ quiz_language_names.get(q.language, q.language) }}</span>
             {% if q.owner_id != current_user.id %} · {{ _('shared by {user}', user=q.owner.username) }}{% endif %}
