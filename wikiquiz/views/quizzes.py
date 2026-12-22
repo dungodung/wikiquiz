@@ -1,6 +1,8 @@
+from dataclasses import asdict
+
 from flask import Blueprint, current_app, flash, g, redirect, render_template, request, url_for
 
-from .. import commons, i18n, quizdata
+from .. import commons, i18n, questiontypes, quizdata
 from ..auth import login_required
 from ..extensions import db
 from ..i18n import _, _n
@@ -21,8 +23,10 @@ def create_quiz(owner: User, data: dict) -> Quiz:
 @bp.post("/new")
 @login_required
 def new():
-    title = " ".join(request.form.get("title", "").split())[: quizdata.MAX_TITLE] or _("Untitled quiz")
-    quiz = create_quiz(g.user, quizdata.blank_quiz_data(title, language=g.lang))
+    kind = "poll" if request.form.get("kind") == "poll" else "quiz"
+    title = " ".join(request.form.get("title", "").split())[: quizdata.MAX_TITLE] or (
+        _("Untitled poll") if kind == "poll" else _("Untitled quiz"))
+    quiz = create_quiz(g.user, quizdata.blank_quiz_data(title, language=g.lang, kind=kind))
     return redirect(url_for("quizzes.edit", quiz_id=quiz.id))
 
 
@@ -31,7 +35,9 @@ def new():
 def edit(quiz_id):
     quiz = get_quiz(quiz_id)
     languages = [[code, name, code in i18n.LANGUAGES] for code, name in i18n.QUIZ_LANGUAGES.items()]
-    return render_template("edit.html", quiz=quiz, data=quizdata.to_dict(quiz), quiz_languages=languages)
+    types = {k: asdict(v) for k, v in questiontypes.TYPES.items()}
+    return render_template("edit.html", quiz=quiz, data=quizdata.to_dict(quiz), quiz_languages=languages,
+                           question_types=types)
 
 
 @bp.post("/<int:quiz_id>/duplicate")

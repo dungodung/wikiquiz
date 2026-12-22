@@ -48,4 +48,5 @@ def results(game_id):
     if game is None:
         abort(404)
     get_quiz(game.quiz_id)  # permission check
-    return render_template("results.html", game=game, quiz=game.quiz, ranked=live.ranking(game))
+    return render_template("results.html", game=game, quiz=game.quiz, ranked=live.ranking(game),
+                           questions=live.game_results(game))

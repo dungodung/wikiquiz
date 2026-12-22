@@ -10,12 +10,16 @@
   {% else %}
     <form method="post" class="stack" autocomplete="off">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if quiz.is_poll %}
+        <p class="muted">{{ _('Your answers are anonymous.') }}</p>
+      {% else %}
       <label>{{ _('Your name') }}
         <input name="name" value="{{ name }}" maxlength="32" required autofocus placeholder="{{ _('Name shown on the leaderboard') }}">
       </label>
+      {% endif %}
       <button class="btn btn-primary btn-big">{{ _('Join') }}</button>
     </form>
-    {% if game.state != 'lobby' %}<p class="muted small">{{ _('The quiz has already started. You can still join.') }}</p>{% endif %}
+    {% if game.state != 'lobby' %}<p class="muted small">{{ _('The poll has already started. You can still join.') if quiz.is_poll else _('The quiz has already started. You can still join.') }}</p>{% endif %}
   {% endif %}
 </section>
 {% endblock %}

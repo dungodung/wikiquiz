@@ -1,4 +1,5 @@
 import io
+import secrets
 
 import segno
 from flask import Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, url_for
@@ -64,7 +65,10 @@ def join_post(code):
         return redirect(url_for("play.join", code=quiz.join_code))
     name = " ".join(request.form.get("name", "").split())[:MAX_NAME]
     error = None
-    if not name:
+    if quiz.is_poll:
+        # Poll answers are anonymous: participants get a random internal name.
+        name = "~" + secrets.token_hex(6)
+    elif not name:
         error = _("Pick a name.")
     else:
         key = name.casefold()[:MAX_NAME]

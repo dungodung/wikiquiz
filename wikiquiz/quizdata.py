@@ -3,9 +3,9 @@
 The editor, the Google Doc importer and duplication all go through the same
 dict shape::
 
-    {"title", "description", "language", "default_time_limit",
+    {"title", "description", "language", "kind", "default_time_limit",
      "sections": [{"id", "tmp", "title", "description", "image",
-                   "questions": [{"id", "tmp", "type", "text", "image", "time_limit", "points",
+                   "questions": [{"id", "tmp", "type", "text", "image", "time_limit", "points", "settings",
                                   "options": [{"id", "tmp", "text", "correct"}]}]}]}
 
 ``id`` is the database id of an existing row (or None); ``tmp`` is a
@@ -14,10 +14,11 @@ client-side key for new rows, echoed back in the id map after saving.
 
 from __future__ import annotations
 
+from . import questiontypes as qt
 from .commons import normalize_filename
 from .i18n import QUIZ_LANGUAGES, _
 from .extensions import db
-from .models import QUESTION_TYPES, AnswerOption, Question, Quiz, Section
+from .models import QUIZ_KINDS, AnswerOption, Question, Quiz, Section
 
 MAX_TITLE = 255
 MAX_TEXT = 2000
@@ -25,7 +26,7 @@ MAX_OPTION = 500
 MAX_SECTIONS = 100
 MAX_QUESTIONS = 500
 MAX_OPTIONS = 8
-MIN_TIME, MAX_TIME = 5, 600
+MIN_TIME, MAX_TIME = 5, 600  # 0 is also allowed: no time limit
 MAX_POINTS = 100_000
 DEFAULT_TIME = 20
 DEFAULT_POINTS = 1000
@@ -51,6 +52,11 @@ def _int(value, lo: int, hi: int, default: int | None) -> int | None:
     except (TypeError, ValueError):
         raise QuizDataError(_("Expected a number, got {value}.", value=repr(value))) from None
     return max(lo, min(hi, n))
+
+
+def _time(value, default: int | None) -> int | None:
+    n = _int(value, 0, MAX_TIME, default)
+    return n if n in (None, 0) else max(MIN_TIME, n)
 
 
 def _list(value, what: str) -> list:
@@ -83,7 +89,8 @@ def clean(data) -> dict:
         "title": _str(data.get("title"), MAX_TITLE),
         "description": _str(data.get("description"), MAX_TEXT),
         "language": data.get("language") if data.get("language") in QUIZ_LANGUAGES else "en",
-        "default_time_limit": _int(data.get("default_time_limit"), MIN_TIME, MAX_TIME, DEFAULT_TIME),
+        "kind": data.get("kind") if data.get("kind") in QUIZ_KINDS else "quiz",
+        "default_time_limit": _time(data.get("default_time_limit"), DEFAULT_TIME),
         "sections": [],
     }
     total_q = 0
@@ -104,7 +111,7 @@ def clean(data) -> dict:
                 raise QuizDataError(_("Malformed quiz data ({what}).", what="question"))
             total_q += 1
             qtype = q.get("type") or "single_choice"
-            if qtype not in QUESTION_TYPES:
+            if qtype not in qt.TYPES:
                 raise QuizDataError(_("Malformed quiz data ({what}).", what=f"type {qtype!r}"))
             qid, qtmp = _ident(q)
             options = _list(q.get("options"), "options")
@@ -116,16 +123,23 @@ def clean(data) -> dict:
                 "type": qtype,
                 "text": _str(q.get("text"), MAX_TEXT),
                 "image": normalize_filename(_str(q.get("image"), 1024)),
-                "time_limit": _int(q.get("time_limit"), MIN_TIME, MAX_TIME, None),
+                "time_limit": _time(q.get("time_limit"), None),
                 "points": _int(q.get("points"), 0, MAX_POINTS, DEFAULT_POINTS),
+                "settings": qt.clean_settings(qtype, q.get("settings")),
                 "options": [],
             }
+            spec = qt.TYPES[qtype]
+            if not spec.options:
+                options = []
             for o in options:
                 if not isinstance(o, dict):
                     raise QuizDataError(_("Malformed quiz data ({what}).", what="answer"))
                 oid, otmp = _ident(o)
+                # Only quiz choice questions have answers marked correct; for "type the answer"
+                # every option is an accepted answer, for ordering the order is the key.
+                correct = bool(o.get("correct")) if spec.scored and spec.input == "choice" else spec.input == "text"
                 question["options"].append(
-                    {"id": oid, "tmp": otmp, "text": _str(o.get("text"), MAX_OPTION), "correct": bool(o.get("correct"))}
+                    {"id": oid, "tmp": otmp, "text": _str(o.get("text"), MAX_OPTION), "correct": correct}
                 )
             sec["questions"].append(question)
         out["sections"].append(sec)
@@ -141,27 +155,42 @@ def problems(data: dict) -> list[dict]:
     def add(text, si=None, qi=None):
         out.append({"text": text, "section": si, "question": qi})
 
+    poll = data.get("kind") == "poll"
     if not data.get("title"):
-        add(_("The quiz has no title."))
+        add(_("The poll has no title.") if poll else _("The quiz has no title."))
     n = 0
     for si, sec in enumerate(data.get("sections", [])):
         for qi, q in enumerate(sec.get("questions", [])):
             n += 1
+            spec = qt.qtype(q.get("type"))
             if not q.get("text"):
                 add(_("Question {n} has no text.", n=n), si, qi)
+            if poll and spec.scored:
+                add(_("Question {n} is a quiz question; a poll can only have poll questions.", n=n), si, qi)
+            for msg in qt.settings_problems(q.get("type"), q.get("settings") or {}):
+                add(_(msg, n=n), si, qi)
+            if not spec.options:
+                continue
             opts = q.get("options", [])
             filled = [o for o in opts if o.get("text")]
-            if len(filled) < 2:
+            if spec.input == "text":
+                if not filled:
+                    add(_("Question {n} needs at least one accepted answer.", n=n), si, qi)
+            elif spec.fixed_options and len(opts) != spec.fixed_options:
+                add(_("Question {n} must have exactly two answers.", n=n), si, qi)
+            elif len(filled) < 2:
                 add(_("Question {n} needs at least two answers.", n=n), si, qi)
             if len(filled) != len(opts):
                 add(_("Question {n} has an empty answer.", n=n), si, qi)
+            if not (spec.scored and spec.input == "choice"):
+                continue
             correct = sum(1 for o in opts if o.get("correct"))
             if correct == 0:
                 add(_("Question {n} has no correct answer marked.", n=n), si, qi)
-            elif correct > 1:
+            elif correct > 1 and not spec.multiple:
                 add(_("Question {n} has {count} answers marked correct; mark exactly one.", n=n, count=correct), si, qi)
     if n == 0:
-        add(_("The quiz has no questions."))
+        add(_("The poll has no questions.") if poll else _("The quiz has no questions."))
     return out
 
 
@@ -171,6 +200,7 @@ def to_dict(quiz: Quiz) -> dict:
         "title": quiz.title,
         "description": quiz.description,
         "language": quiz.language,
+        "kind": quiz.kind,
         "default_time_limit": quiz.default_time_limit,
         "sections": [
             {
@@ -186,6 +216,7 @@ def to_dict(quiz: Quiz) -> dict:
                         "image": q.image,
                         "time_limit": q.time_limit,
                         "points": q.points,
+                        "settings": qt.clean_settings(q.type, q.settings),
                         "options": [{"id": o.id, "text": o.text, "correct": o.is_correct} for o in q.options],
                     }
                     for q in s.questions
@@ -217,6 +248,7 @@ def apply(quiz: Quiz, data: dict) -> dict[str, int]:
     quiz.title = data["title"]
     quiz.description = data["description"]
     quiz.language = data["language"]
+    quiz.kind = data["kind"]
     quiz.default_time_limit = data["default_time_limit"]
 
     old_sections = {s.id: s for s in quiz.sections}
@@ -248,6 +280,7 @@ def apply(quiz: Quiz, data: dict) -> dict[str, int]:
             q.image = qd["image"]
             q.time_limit = qd["time_limit"]
             q.points = qd["points"]
+            q.settings = qd["settings"] or None
             new_options = []
             for oi, od in enumerate(qd["options"]):
                 o = take(old_options, od, AnswerOption)
@@ -277,15 +310,22 @@ def image_names(data: dict) -> list[str]:
     return [n for n in names if n]
 
 
-def blank_quiz_data(title: str = "", language: str = "en") -> dict:
+def blank_quiz_data(title: str = "", language: str = "en", kind: str = "quiz") -> dict:
+    poll = kind == "poll"
     return clean(
         {
             "title": title,
             "language": language,
+            "kind": kind,
+            # Polls stay open until the quizmaster moves on.
+            "default_time_limit": 0 if poll else DEFAULT_TIME,
             "sections": [
                 {
                     "title": _("Section {n}", n=1),
-                    "questions": [{"text": "", "options": [{"text": ""}, {"text": ""}, {"text": ""}]}],
+                    "questions": [{
+                        "type": "poll_choice" if poll else "single_choice",
+                        "text": "", "options": [{"text": ""}, {"text": ""}, {"text": ""}],
+                    }],
                 }
             ],
         }

@@ -5,8 +5,8 @@
 <section class="card">
   <h1>{{ quiz.title or _('Untitled quiz') }}</h1>
   {% set nsec = quiz.sections|selectattr('questions')|list|length %}
-  <p class="muted">{{ _n('{n} question', '{n} questions', quiz.question_count) }} ·
-    {{ _n('{n} section', '{n} sections', nsec) }} ·
+  <p class="muted">{% if quiz.is_poll %}{{ _('Poll') }} · {% endif %}{{ _n('{n} question', '{n} questions', quiz.question_count) }} ·
+    {% if not quiz.is_poll %}{{ _n('{n} section', '{n} sections', nsec) }} ·{% endif %}
     {{ _('join code {code}', code=quiz.join_code) }} ·
     {{ _('quiz language: {language}', language=quiz_language_names.get(quiz.language, quiz.language)) }}</p>
   {% if problems %}

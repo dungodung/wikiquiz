@@ -4,7 +4,7 @@
 {% block content %}
 <section class="card join-card" style="text-align:center">
   <h1 lang="{{ quiz.language }}" dir="auto">{{ quiz.title }}</h1>
-  <p>{{ _("The quizmaster hasn't opened this quiz yet.") }}</p>
+  <p>{{ _("The quizmaster hasn't opened this poll yet.") if quiz.is_poll else _("The quizmaster hasn't opened this quiz yet.") }}</p>
   <p class="muted small">{{ _('This page refreshes by itself. Keep it open.') }}</p>
 </section>
 {% endblock %}

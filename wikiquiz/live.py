@@ -19,6 +19,7 @@ from flask_socketio import join_room
 from sqlalchemy import func
 
 from . import commons
+from . import questiontypes as qt
 from .extensions import db, socketio
 from .i18n import N_, _
 from .models import Game, Player, Question, Quiz, Response, User, utcnow
@@ -137,7 +138,8 @@ def _start_question(game: Game, sidx: int, qidx: int):
     game.section_idx, game.question_idx = sidx, qidx
     game.current_question_id = q.id
     game.question_started_ms = start
-    game.question_deadline_ms = start + q.effective_time_limit() * 1000
+    limit = q.effective_time_limit()
+    game.question_deadline_ms = start + limit * 1000 if limit else None
 
 
 def _finish(game: Game):
@@ -145,11 +147,34 @@ def _finish(game: Game):
     game.ended_at = utcnow()
 
 
+def _advance_poll(game: Game, secs, sec):
+    """Polls have no section intros and no leaderboards: question, results, next question."""
+    st = game.state
+    if st == "lobby":
+        if secs:
+            _start_question(game, 0, 0)
+        else:
+            _finish(game)
+    elif st == "question":
+        game.state = "reveal"
+    elif st == "reveal":
+        if sec and game.question_idx + 1 < len(sec.questions):
+            _start_question(game, game.section_idx, game.question_idx + 1)
+        elif game.section_idx + 1 < len(secs):
+            _start_question(game, game.section_idx + 1, 0)
+        else:
+            _finish(game)
+    else:
+        _finish(game)
+
+
 def advance(game: Game):
     """The quizmaster's "next" button."""
     secs, sec, _q = _position(game)
     st = game.state
-    if st == "lobby":
+    if game.quiz.is_poll:
+        _advance_poll(game, secs, sec)
+    elif st == "lobby":
         if secs:
             _enter_section(game, 0)
         else:
@@ -204,34 +229,64 @@ def _error(msg: str, lang: str, code: str | None = None) -> dict:
     return out
 
 
-def submit_answer(game: Game, player: Player, question_id, option_id) -> dict:
+def submit_answer(game: Game, player: Player, question_id, answer: dict) -> dict:
+    """answer: the player's answer as sent by the browser (see questiontypes.parse_answer)."""
     lang = game.quiz.ui_language
     if player.kicked or player.game_id != game.id:
         return _error(N_("You are not in this game."), lang)
     if game.state != "question" or game.current_question_id != question_id:
         return _error(N_("This question is closed."), lang)
     t = now_ms()
-    if t > game.question_deadline_ms + GRACE_MS:
+    deadline = game.question_deadline_ms
+    if deadline is not None and t > deadline + GRACE_MS:
         return _error(N_("Time's up!"), lang)
     question = db.session.get(Question, question_id)
-    option = next((o for o in question.options if o.id == option_id), None)
-    if option is None:
-        return _error(N_("Unknown answer."), lang)
+    try:
+        value = qt.parse_answer(question, answer)
+    except qt.AnswerError as e:
+        return _error(str(e), lang)
     if db.session.execute(
         db.select(Response.id).filter_by(player_id=player.id, question_id=question_id)
     ).first():
         return _error(N_("You already answered."), lang, "already_answered")
-    limit = game.question_deadline_ms - game.question_started_ms
-    elapsed = min(max(0, t - game.question_started_ms), limit)
-    pts = points_for(option.is_correct, elapsed, limit, question.points)
-    db.session.add(Response(player_id=player.id, question_id=question_id, option_id=option.id,
-                            elapsed_ms=elapsed, correct=option.is_correct, points=pts))
+    limit = deadline - game.question_started_ms if deadline is not None else 0
+    elapsed = max(0, t - game.question_started_ms)
+    if limit:
+        elapsed = min(elapsed, limit)
+    fraction = None if game.quiz.is_poll else qt.grade(question, value)
+    correct = fraction is not None and fraction >= 1
+    pts = round(points_for(True, elapsed, limit, question.points) * fraction) if fraction else 0
+    options = value.get("options") or []
+    db.session.add(Response(player_id=player.id, question_id=question_id,
+                            option_id=options[0] if len(options) == 1 else None, value=value,
+                            elapsed_ms=elapsed, correct=correct, points=pts))
     player.score += pts
     db.session.commit()
     return {"ok": True}
 
 
+def hide_answer(game: Game, question_id, key) -> bool:
+    """The quizmaster removes a word or text from the screen (e.g. something rude)."""
+    if game.current_question_id is None or question_id != game.current_question_id:
+        return False
+    if not isinstance(key, str) or not key[:2] in ("w:", "r:") or len(key) > 200:
+        return False
+    if key.startswith("w:"):
+        key = qt.hidden_key_word(key[2:])
+    hidden = dict(game.hidden or {})
+    keys = list(hidden.get(str(question_id), []))
+    if key not in keys:
+        keys.append(key)
+    hidden[str(question_id)] = keys
+    game.hidden = hidden
+    db.session.commit()
+    return True
+
+
 def all_answered(game: Game) -> bool:
+    if game.quiz.is_poll:
+        # Polls stay open for latecomers until the quizmaster closes them.
+        return False
     online = registry.online_players(game.id)
     active = {p.id for p in game.players if not p.kicked and p.id in online}
     if not active or game.current_question_id is None:
@@ -247,7 +302,8 @@ def all_answered(game: Game) -> bool:
 
 def ensure_timer(game: Game):
     """Make sure the running question will be closed at its deadline (also after a restart)."""
-    if game.state != "question" or not current_app.config.get("WIKIQUIZ_TIMERS", True):
+    if game.state != "question" or game.question_deadline_ms is None or \
+            not current_app.config.get("WIKIQUIZ_TIMERS", True):
         return
     key = (game.id, game.current_question_id)
     if not registry.claim_timer(key):
@@ -316,39 +372,85 @@ def base_snapshot(game: Game, ranked) -> dict:
             "is_last": game.section_idx + 1 >= len(secs),
         }
     if q and game.state in ("question", "reveal"):
+        spec = qt.qtype(q.type)
+        scored = spec.scored and not game.quiz.is_poll
         d["question"] = {
             "id": q.id,
             "number": sum(len(s.questions) for s in secs[: game.section_idx]) + game.question_idx + 1,
             "number_in_section": game.question_idx + 1,
+            "type": q.type,
+            "input": spec.input,
+            "multiple": spec.multiple or bool((q.settings or {}).get("multiple")),
+            "scored": scored,
+            "settings": qt.public_settings(q.type, q.settings),
             "text": q.text,
             "image": _image(q.image),
-            "points": q.points,
-            "options": [{"id": o.id, "text": o.text} for o in q.options],
+            "points": q.points if scored else 0,
+            # "Type the answer" options are the accepted answers: never sent before the reveal.
+            "options": [] if spec.input == "text" else
+            [{"id": o.id, "text": o.text} for o in qt.display_options(q, f"{game.id}-{q.id}")],
             "started_ms": game.question_started_ms,
             "deadline_ms": game.question_deadline_ms,
         }
         if game.state == "reveal":
-            counts = dict(db.session.execute(
-                db.select(Response.option_id, func.count(Response.id))
-                .where(Response.question_id == q.id, Response.player_id.in_(_player_ids(game)))
-                .group_by(Response.option_id)
-            ).all())
-            correct = q.correct_option()
+            results = question_results(game, q)
+            key = qt.answer_key(q) if scored else {}
+            right = key.get("options") or []
             d["reveal"] = {
-                "correct_option_id": correct.id if correct else None,
-                "counts": {str(k): v for k, v in counts.items() if k is not None},
+                "correct_option_id": right[0] if len(right) == 1 else None,
+                "correct_option_ids": right,
+                "counts": results.get("counts", {}),
+                "key": key,
+                "results": results,
             }
-    if game.state in ("leaderboard", "finished"):
+    if game.state in ("leaderboard", "finished") and not game.quiz.is_poll:
         d["leaderboard"] = [
             {"rank": r, "name": name, "score": score} for r, _pid, name, score in ranked[:LEADERBOARD_SIZE]
         ]
     return d
 
 
+def question_results(game: Game, q: Question) -> dict:
+    responses = db.session.execute(
+        db.select(Response).where(Response.question_id == q.id, Response.player_id.in_(_active_player_ids(game)))
+    ).scalars().all()
+    return qt.summarize(q, responses, set((game.hidden or {}).get(str(q.id), [])))
+
+
+def game_results(game: Game) -> list[dict]:
+    """Every question of a game with its results (for the results page)."""
+    out = []
+    n = 0
+    for sec in playable_sections(game.quiz):
+        for q in sec.questions:
+            n += 1
+            spec = qt.qtype(q.type)
+            scored = spec.scored and not game.quiz.is_poll
+            out.append({
+                "question": {
+                    "id": q.id, "number": n, "type": q.type, "input": spec.input, "scored": scored, "text": q.text,
+                    "settings": qt.public_settings(q.type, q.settings),
+                    "options": [{"id": o.id, "text": o.text} for o in q.options],
+                },
+                "results": question_results(game, q),
+                "key": qt.answer_key(q) if scored else {},
+            })
+    return out
+
+
+def _active_player_ids(game: Game) -> list[int]:
+    # Answers of removed players disappear from the results too.
+    return [p.id for p in game.players if not p.kicked]
+
+
 NEXT_LABELS = {
     "lobby": N_("Start quiz"),
     "section_intro": N_("Show first question"),
     "question": N_("End answering"),
+}
+POLL_LABELS = {
+    "lobby": N_("Start poll"),
+    "question": N_("Close voting"),
 }
 
 
@@ -365,7 +467,16 @@ def host_snapshot(game: Game, base: dict) -> dict:
             db.select(func.count(Response.id))
             .where(Response.question_id == q.id, Response.player_id.in_(_player_ids(game)))
         ).scalar()
-    if game.state == "reveal":
+        if game.state == "question" and not d["question"]["scored"]:
+            # Opinion questions: the screen shows the answers as they come in.
+            d["live_results"] = question_results(game, q)
+    if game.quiz.is_poll:
+        if game.state == "reveal":
+            more = (sec and game.question_idx + 1 < len(sec.questions)) or game.section_idx + 1 < len(secs)
+            label = N_("Next question") if more else N_("Finish")
+        else:
+            label = POLL_LABELS.get(game.state)
+    elif game.state == "reveal":
         more = sec and game.question_idx + 1 < len(sec.questions)
         label = N_("Next question") if more else N_("Show leaderboard")
     elif game.state == "leaderboard":
@@ -389,8 +500,8 @@ def player_snapshot(game: Game, base: dict, player: Player, ranked, response: Re
             score -= response.points
     d["me"] = {"id": player.id, "name": player.name, "score": score, "rank": rank, "players": len(ranked)}
     if response is not None and game.state in ("question", "reveal"):
-        mine = {"option_id": response.option_id}
-        if game.state == "reveal":
+        mine = {"option_id": response.option_id, "value": qt.response_value(response)}
+        if game.state == "reveal" and d["question"]["scored"]:
             mine.update(correct=response.correct, points=response.points)
         d["my_answer"] = mine
     return d
@@ -509,6 +620,9 @@ def _host_action(action, data=None):
             close_question(game)
         elif action == "end":
             end_game(game)
+        elif action == "hide":
+            data = data or {}
+            hide_answer(game, _int(data.get("question_id")), data.get("key"))
         elif action == "kick":
             player = kick(game, _int((data or {}).get("player_id")))
             if player:
@@ -534,6 +648,10 @@ def on_host_kick(data=None):
     return _host_action("kick", data)
 
 
+def on_host_hide(data=None):
+    return _host_action("hide", data)
+
+
 def on_player_answer(data=None):
     entry = registry.get(request.sid)
     if not entry or entry[1] != "player":
@@ -545,7 +663,8 @@ def on_player_answer(data=None):
         player = db.session.get(Player, player_id, populate_existing=True)
         if game is None or player is None:
             return _error(N_("Game not found."), _game_lang(game_id))
-        result = submit_answer(game, player, _int(data.get("question_id")), _int(data.get("option_id")))
+        answer = data.get("answer") if isinstance(data.get("answer"), dict) else {"option_id": _int(data.get("option_id"))}
+        result = submit_answer(game, player, _int(data.get("question_id")), answer)
         if result["ok"]:
             if all_answered(game):
                 close_question(game)
@@ -564,4 +683,5 @@ def init_app(app):
     socketio.on_event("host:close", on_host_close)
     socketio.on_event("host:end", on_host_end)
     socketio.on_event("host:kick", on_host_kick)
+    socketio.on_event("host:hide", on_host_hide)
     socketio.on_event("player:answer", on_player_answer)

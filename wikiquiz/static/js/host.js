@@ -12,6 +12,7 @@
   const gameId = parseInt(root.dataset.gameId, 10);
   const joinUrl = root.dataset.joinUrl;
   const contentLang = root.dataset.contentLang;
+  const isPoll = root.dataset.kind === 'poll';
 
   let current = null;
   let renderedKey = null;
@@ -47,7 +48,7 @@
   qrBtn.addEventListener('click', () => qrDialog.showModal());
   qrDialog.addEventListener('click', e => { if (e.target === qrDialog) qrDialog.close(); }); // backdrop
   endBtn.addEventListener('click', () => {
-    if (confirm(t('End the quiz now? Final results will be shown.'))) act('host:end');
+    if (confirm(isPoll ? t('End the poll now?') : t('End the quiz now? Final results will be shown.'))) act('host:end');
   });
   document.getElementById('fullscreen-btn').addEventListener('click', () => {
     if (document.fullscreenElement) document.exitFullscreen();
@@ -66,7 +67,9 @@
   function updateControls(s) {
     const online = (s.players || []).filter(p => p.online).length;
     const total = (s.players || []).length;
-    info.textContent = tn('{n} player ({online} online)', '{n} players ({online} online)', total, { online }) + ' · ' + t('code {code}', { code: s.code });
+    info.textContent = (isPoll
+      ? tn('{n} participant ({online} online)', '{n} participants ({online} online)', total, { online })
+      : tn('{n} player ({online} online)', '{n} players ({online} online)', total, { online })) + ' · ' + t('code {code}', { code: s.code });
     if (s.state === 'finished') {
       nextBtn.classList.add('hidden');
       endBtn.classList.add('hidden');
@@ -101,6 +104,8 @@
 
   /* Parts that change without a state change (players joining, answers coming in). */
   function updateDynamic(s) {
+    const participants = document.getElementById('participant-count');
+    if (participants) participants.textContent = (s.players || []).length;
     const chips = document.getElementById('player-chips');
     if (chips) {
       chips.replaceChildren(...(s.players || []).map(p =>
@@ -117,6 +122,19 @@
       const online = (s.players || []).filter(p => p.online).length;
       answered.textContent = t('{answered} / {online} answered', { answered: s.answered, online });
     }
+    const live = document.getElementById('live-results');
+    if (live && s.live_results && s.question) {
+      const json = JSON.stringify(s.live_results);
+      if (live.dataset.json !== json) {
+        live.dataset.json = json;
+        live.replaceChildren(L.results(s.question, s.live_results, { onHide: hider(s.question), lang: contentLang }));
+      }
+    }
+  }
+
+  /* Lets the quizmaster remove a word or text (e.g. something rude) from the screen. */
+  function hider(q) {
+    return ['words', 'longtext'].includes(q.input) ? (key => act('host:hide', { question_id: q.id, key })) : null;
   }
 
   const VIEWS = {
@@ -129,8 +147,10 @@
           el('div', { class: 'url' }, joinUrl),
           el('div', { class: 'eyebrow', style: 'margin-top:12px' }, t('or enter the code')),
           el('div', { class: 'code' }, s.code),
-          el('div', { class: 'eyebrow', style: 'margin-top:16px' }, t('Players:') + ' ', el('span', { id: 'player-count' }, '0')),
-          el('div', { class: 'player-chips', id: 'player-chips' }))),
+          isPoll
+            ? el('div', { class: 'eyebrow', style: 'margin-top:16px' }, t('Participants:') + ' ', el('span', { id: 'participant-count' }, '0'))
+            : [el('div', { class: 'eyebrow', style: 'margin-top:16px' }, t('Players:') + ' ', el('span', { id: 'player-count' }, '0')),
+              el('div', { class: 'player-chips', id: 'player-chips' })])),
     ],
 
     section_intro: s => [
@@ -150,7 +170,12 @@
       L.leaderboard(s.leaderboard),
     ],
 
-    finished: s => {
+    finished: s => isPoll ? [
+      el('h1', { class: 'big' }, t('Thank you!')),
+      el('div', { class: 'eyebrow', style: 'text-align:center' }, s.quiz.title),
+      el('p', { class: 'lead', style: 'text-align:center' }, tn('{n} participant', '{n} participants', (s.players || []).length)),
+      el('p', { style: 'text-align:center' }, el('a', { class: 'btn', href: root.dataset.doneUrl }, t('Done'))),
+    ] : (() => {
       const top = s.leaderboard || [];
       const medal = ['🥇', '🥈', '🥉'];
       const step = (r, i) => r ? el('div', { class: `step p${i + 1}` },
@@ -162,30 +187,48 @@
         top.length > 3 ? L.leaderboard(top.slice(3)) : null,
         el('p', { style: 'text-align:center' }, el('a', { class: 'btn', href: root.dataset.doneUrl }, t('Done'))),
       ];
-    },
+    })(),
   };
+
+  /* What the screen shows while players answer a scored question. */
+  function prompt(q) {
+    const hint = text => el('p', { class: 'lead', style: 'text-align:center' }, text);
+    switch (q.input) {
+      case 'choice':
+        return el('div', { class: 'answer-grid', lang: contentLang }, q.options.map((o, i) => L.answerTile(o, i, {})));
+      case 'text':
+        return hint(t('Type your answer on your phone.'));
+      case 'order':
+        return el('div', { class: 'stack' }, hint(t('Put these in the right order on your phone.')),
+          el('ul', { class: 'order-list', lang: contentLang }, q.options.map(o => el('li', {}, o.text))));
+      case 'number':
+        return hint(q.settings.unit ? t('Guess the number ({unit}) on your phone.', { unit: q.settings.unit }) : t('Guess the number on your phone.'));
+      case 'map':
+        return el('div', { class: 'stack' }, WQ.map.create({}).node, hint(t('Place your pin on the map on your phone.')));
+    }
+    return null;
+  }
 
   function questionView(s, reveal) {
     const q = s.question;
     const timerText = el('div', { class: 'timer' });
     const bar = L.timerBar();
     if (!reveal) stopTimer = L.countdown(q.started_ms, q.deadline_ms, timerText, bar);
-    const counts = reveal ? s.reveal.counts : null;
-    const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : 0;
     const figure = commonsFigure(q.image, '');
+    let body;
+    if (reveal) body = L.results(q, s.reveal.results, { key: s.reveal.key, onHide: hider(q), lang: contentLang });
+    else if (!q.scored) body = el('div', { id: 'live-results', lang: contentLang });
+    else body = prompt(q);
+    const position = isPoll
+      ? t('Question {n} of {total}', { n: q.number, total: s.question_total })
+      : t('Question {n} of {total}', { n: q.number, total: s.question_total }) + ' · ' + sectionLabel(s);
     return [
       el('div', { class: 'q-top' },
-        el('div', { class: 'eyebrow' }, t('Question {n} of {total}', { n: q.number, total: s.question_total }) + ' · ' + sectionLabel(s)),
-        reveal ? el('div', { class: 'eyebrow' }, t('Answers')) : timerText),
+        el('div', { class: 'eyebrow' }, position),
+        reveal ? el('div', { class: 'eyebrow' }, q.scored ? t('Answers') : t('Results')) : timerText),
       reveal ? null : bar,
       el('p', { class: 'question-text', lang: contentLang, dir: 'auto' }, q.text),
-      el('div', { class: 'q-body' + (figure ? ' has-image' : '') },
-        figure,
-        el('div', { class: 'answer-grid', lang: contentLang }, q.options.map((o, i) => L.answerTile(o, i, reveal ? {
-          count: counts[o.id] || 0, total,
-          correct: o.id === s.reveal.correct_option_id,
-          dim: o.id !== s.reveal.correct_option_id,
-        } : {})))),
+      el('div', { class: 'q-body input-' + q.input + (figure ? ' has-image' : '') }, figure, body),
       el('p', { class: 'muted', style: 'text-align:center', id: 'answered' }),
     ];
   }

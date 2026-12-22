@@ -3,6 +3,9 @@
 {% block content %}
 <p><a href="{{ url_for('host.host', quiz_id=quiz.id) }}">← {{ _('Back') }}</a></p>
 <h1>{{ quiz.title }}</h1>
+{% if quiz.is_poll %}
+<p class="muted">{{ _('Poll run {date} UTC', date=game.created_at.strftime('%Y-%m-%d %H:%M')) }} · {{ _n('{n} participant', '{n} participants', ranked|length) }}</p>
+{% else %}
 <p class="muted">{{ _('Game played {date} UTC', date=game.created_at.strftime('%Y-%m-%d %H:%M')) }} · {{ _n('{n} player', '{n} players', ranked|length) }}</p>
 <ol class="leaderboard">
   {% for rank, pid, name, score in ranked %}
@@ -11,4 +14,14 @@
     <li>{{ _('No players.') }}</li>
   {% endfor %}
 </ol>
+{% endif %}
+<h2 class="results-heading">{{ _('Answers per question') }}</h2>
+<div id="question-results" class="stack" data-content-lang="{{ quiz.language }}"></div>
+<script id="results-data" type="application/json">{{ questions|tojson }}</script>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/common.js', v=version) }}"></script>
+<script src="{{ url_for('static', filename='js/map.js', v=version) }}"></script>
+<script src="{{ url_for('static', filename='js/live.js', v=version) }}"></script>
+<script src="{{ url_for('static', filename='js/results.js', v=version) }}"></script>
 {% endblock %}
