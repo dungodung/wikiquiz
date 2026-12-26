@@ -7,6 +7,16 @@
 <p class="muted">{{ _('Poll run {date} UTC', date=game.created_at.strftime('%Y-%m-%d %H:%M')) }} · {{ _n('{n} participant', '{n} participants', ranked|length) }}</p>
 {% else %}
 <p class="muted">{{ _('Game played {date} UTC', date=game.created_at.strftime('%Y-%m-%d %H:%M')) }} · {{ _n('{n} player', '{n} players', ranked|length) }}</p>
+{% if teams %}
+<h2>{{ _('Teams') }}</h2>
+<p class="muted small">{{ _('Average per player') if game.team_scoring == 'average' else _('Total of all players') }}</p>
+<ol class="leaderboard team-board">
+  {% for r in teams %}
+    <li class="top-{{ r.rank }} team-c{{ r.color }}"><span class="rank">{{ r.rank }}</span><span class="team-dot"></span><span class="name">{{ r.name }}</span><span class="members muted">{{ _n('{n} player', '{n} players', r.members) }}</span><span class="score">{{ r.score }}</span></li>
+  {% endfor %}
+</ol>
+<h2>{{ _('Players') }}</h2>
+{% endif %}
 <ol class="leaderboard">
   {% for rank, pid, name, score in ranked %}
     <li class="top-{{ rank }}"><span class="rank">{{ rank }}</span><span class="name">{{ name }}</span><span class="score">{{ score }}</span></li>

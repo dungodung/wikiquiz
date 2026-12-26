@@ -81,6 +81,11 @@
     qrBtn.classList.toggle('hidden', s.state === 'lobby');
   }
 
+  function teamColor(s, teamId) {
+    const team = (s.teams || []).find(x => x.id === teamId);
+    return team ? team.color : 0;
+  }
+
   function sectionLabel(s) {
     return s.section ? t('Section {n} of {total}', { n: s.section.number, total: s.section_count }) + ' · ' + s.section.title : '';
   }
@@ -108,12 +113,25 @@
     if (participants) participants.textContent = (s.players || []).length;
     const chips = document.getElementById('player-chips');
     if (chips) {
-      chips.replaceChildren(...(s.players || []).map(p =>
-        el('span', { class: 'chip' + (p.online ? '' : ' offline') }, p.name,
+      const chip = p =>
+        el('span', { class: 'chip' + (p.online ? '' : ' offline') + (s.teams ? ' team-c' + teamColor(s, p.team_id) : '') }, p.name,
           el('button', {
             type: 'button', title: t('Remove {name}', { name: p.name }), 'aria-label': t('Remove {name}', { name: p.name }),
             onclick: () => { if (confirm(t('Remove {name} from the game?', { name: p.name }))) act('host:kick', { player_id: p.id }); },
-          }, '×'))));
+          }, '×'));
+      const players = s.players || [];
+      if (s.teams) {
+        // One column per team, so everyone can check they are in the right one.
+        chips.classList.add('team-columns');
+        chips.replaceChildren(...s.teams.map(team => {
+          const members = players.filter(p => p.team_id === team.id);
+          return el('div', { class: 'team-column team-c' + team.color },
+            el('div', { class: 'team-head' }, el('span', { class: 'team-dot' }), team.name, el('span', { class: 'muted' }, ' · ' + members.length)),
+            el('div', { class: 'player-chips' }, members.map(chip)));
+        }));
+      } else {
+        chips.replaceChildren(...players.map(chip));
+      }
       const count = document.getElementById('player-count');
       if (count) count.textContent = (s.players || []).length;
     }
@@ -166,9 +184,10 @@
 
     leaderboard: s => [
       el('div', { class: 'eyebrow', style: 'text-align:center' }, t('After section {n}: {title}', { n: s.section.number, title: s.section.title })),
-      el('h1', { class: 'big' }, t('Top scorers')),
+      s.team_board ? [el('h1', { class: 'big' }, t('Teams')), L.teamBoard(s.team_board, null, s.team_scoring),
+        el('h2', { style: 'text-align:center' }, t('Top scorers'))] : el('h1', { class: 'big' }, t('Top scorers')),
       L.leaderboard(s.leaderboard),
-    ],
+    ].flat(),
 
     finished: s => isPoll ? [
       el('h1', { class: 'big' }, t('Thank you!')),
@@ -180,9 +199,15 @@
       const medal = ['🥇', '🥈', '🥉'];
       const step = (r, i) => r ? el('div', { class: `step p${i + 1}` },
         el('div', { class: 'medal' }, medal[i]), el('div', { class: 'name' }, r.name), el('div', { class: 'score' }, r.score)) : null;
+      const teams = s.team_board || [];
+      const winners = teams.filter(r => r.rank === 1);
       return [
         el('h1', { class: 'big' }, t('Final results')),
         el('div', { class: 'eyebrow', style: 'text-align:center' }, s.quiz.title),
+        winners.length ? el('p', { class: 'team-winner' }, winners.length > 1
+          ? t('Tie for first place: {teams}', { teams: winners.map(r => r.name).join(', ') })
+          : t('Winning team: {team}', { team: winners[0].name })) : null,
+        teams.length ? L.teamBoard(teams, null, s.team_scoring) : null,
         el('div', { class: 'podium' }, step(top[1], 1), step(top[0], 0), step(top[2], 2)),
         top.length > 3 ? L.leaderboard(top.slice(3)) : null,
         el('p', { style: 'text-align:center' }, el('a', { class: 'btn', href: root.dataset.doneUrl }, t('Done'))),

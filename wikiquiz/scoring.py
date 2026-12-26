@@ -25,3 +25,26 @@ def rank_players(rows):
         out.append((rank, pid, name, score))
         prev_key, prev_rank = key, rank
     return out
+
+
+def rank_teams(rows, scoring: str = "average"):
+    """rows: iterable of (team_id, name, position, [member scores]).
+
+    A team's score is its members' average (fair for uneven teams) or their sum.
+    Teams without members are left out. Returns [(rank, team_id, name, score, members)].
+    """
+    scored = []
+    for tid, name, pos, scores in rows:
+        if not scores:
+            continue
+        total = sum(scores)
+        score = total if scoring == "sum" else round(total / len(scores))
+        scored.append((score, pos, tid, name, len(scores)))
+    scored.sort(key=lambda r: (-r[0], r[1]))
+    out = []
+    prev_score, prev_rank = None, 0
+    for i, (score, _pos, tid, name, n) in enumerate(scored, 1):
+        rank = prev_rank if score == prev_score else i
+        out.append((rank, tid, name, score, n))
+        prev_score, prev_rank = score, rank
+    return out

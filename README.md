@@ -6,6 +6,7 @@ A free, open-source live quiz platform for Wikimedians, running on
 - Quizmasters log in with their Wikimedia account (OAuth 2.0, **identity only**: WikiQuiz never edits any wiki).
 - Every quiz has a permanent, shareable join link and QR code. Players join from any device, pick a name, and answer. They don't need an account.
 - The quizmaster starts the quiz, moves through it, and ends it. The top scorers are shown after each section.
+- Quizzes can be played in **teams**: when opening the lobby, tick **Play in teams** and list 2–8 team names. Players either pick their team when joining (and can switch until the quiz starts) or are assigned to keep teams even. A team's score is its players' average (fair for uneven teams) or their total. Team standings are shown with the leaderboards and on the results page.
 - Quizzes are organised into sections. Sections and questions can be illustrated with Wikimedia Commons images, with attribution shown.
 - When creating, choose a **quiz** (scored, with a leaderboard) or a **poll** (anonymous, no points, results live on the screen, like Mentimeter). See [Question types](#question-types).
 - Quizzes and polls can be built in the editor or imported from a Google Doc, with every question type. The format is explained in the app at `/quiz/import/help`.

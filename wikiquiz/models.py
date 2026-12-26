@@ -203,6 +203,10 @@ class Game(db.Model):
     question_deadline_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     # Answers the quizmaster hid from the screen: {"<question id>": [questiontypes.hidden_key_*]}.
     hidden: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Teams (quizzes only): None = no teams; "average" or "sum" = how a team's score is counted.
+    team_scoring: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    # "choose" = players pick their team when joining; "auto" = assigned to keep teams even.
+    team_join: Mapped[str] = mapped_column(String(8), default="choose", server_default="choose")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -211,6 +215,27 @@ class Game(db.Model):
     players: Mapped[list[Player]] = relationship(
         back_populates="game", cascade="all, delete-orphan", order_by="Player.id"
     )
+    teams: Mapped[list[Team]] = relationship(
+        back_populates="game", cascade="all, delete-orphan", order_by="Team.position"
+    )
+
+
+TEAM_SCORING = ("average", "sum")
+TEAM_JOIN = ("choose", "auto")
+
+
+class Team(db.Model):
+    __tablename__ = "teams"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str] = mapped_column(String(32))
+    # Index into the team colour palette (app.css .team-c0 … .team-c7).
+    color: Mapped[int] = mapped_column(Integer, default=0)
+
+    game: Mapped[Game] = relationship(back_populates="teams")
+    players: Mapped[list[Player]] = relationship(back_populates="team", order_by="Player.id")
 
 
 class Player(db.Model):
@@ -225,8 +250,12 @@ class Player(db.Model):
     score: Mapped[int] = mapped_column(Integer, default=0)
     kicked: Mapped[bool] = mapped_column(Boolean, default=False)
     joined_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    team_id: Mapped[int | None] = mapped_column(
+        ForeignKey("teams.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
     game: Mapped[Game] = relationship(back_populates="players")
+    team: Mapped[Team | None] = relationship(back_populates="players")
     responses: Mapped[list[Response]] = relationship(
         back_populates="player", cascade="all, delete-orphan", passive_deletes=True
     )

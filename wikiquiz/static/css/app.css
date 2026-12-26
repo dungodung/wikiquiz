@@ -463,3 +463,32 @@ button.answer:disabled { cursor: default; }
   .help-types th, .help-types td { display: block; border: 0; padding: 4px 0; width: auto !important; }
 }
 .help-page .lead { margin-left: 0; max-width: 760px; }
+
+/* Teams: eight colours, used as .team-cN on chips, board rows, tags and buttons. */
+.team-c0 { --team: #d33; } .team-c1 { --team: #36c; } .team-c2 { --team: #14866d; } .team-c3 { --team: #d9a400; }
+.team-c4 { --team: #7a4fc4; } .team-c5 { --team: #e8730c; } .team-c6 { --team: #0a8a9e; } .team-c7 { --team: #d6408b; }
+.team-dot { display: inline-block; width: .8em; height: .8em; border-radius: 50%; background: var(--team); flex: 0 0 auto; }
+.team-tag { display: inline-block; padding: 1px 10px; border-radius: 12px; background: var(--team); color: #fff; font-weight: 600; font-size: .9em; }
+.leaderboard li[class*="team-c"] { border-left: 6px solid var(--team); }
+.team-board .members { font-size: .85em; white-space: nowrap; }
+.player-chips.team-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; align-items: start; }
+.team-column { border-top: 4px solid var(--team); padding-top: 6px; }
+.team-column .team-head { display: flex; align-items: center; gap: 6px; font-weight: 700; margin-bottom: 6px; }
+.team-column .player-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.team-winner { text-align: center; font-size: 1.6rem; font-weight: 700; margin: 4px 0 12px; }
+.team-setup .team-fields { margin: 8px 0 0 24px; }
+.team-setup:not(:has(#teams-on:checked)) .team-fields { display: none; }
+.team-setup textarea { width: 100%; max-width: 360px; display: block; }
+.team-setup .kind-choice { display: block; }
+.team-setup .kind-choice legend { float: none; margin-bottom: 4px; }
+.team-setup label.check, .team-setup .kind-choice label, .team-option {
+  display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.team-setup .kind-choice label { font-weight: normal; margin: 4px 0; }
+.team-setup label.check input, .team-setup .kind-choice input, .team-option input { width: auto; margin: 0; flex: 0 0 auto; }
+.team-pick { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.team-pick legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.team-option { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border);
+  border-left: 6px solid var(--team); border-radius: 8px; cursor: pointer; font-weight: 600; }
+.team-option:has(input:checked) { box-shadow: 0 0 0 2px var(--team); }
+.team-switch { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.team-switch .btn { border-left: 4px solid var(--team); }

@@ -49,7 +49,7 @@ def join(code):
         return render_template("play_wait.html", quiz=quiz)
     player = _current_player(game)
     if player is None:
-        return render_template("play_join.html", quiz=quiz, game=game, name="")
+        return render_template("play_join.html", quiz=quiz, game=game, name="", team_id=None)
     if player.kicked:
         return render_template("play_kicked.html", quiz=quiz)
     return render_template("play.html", quiz=quiz, game=game, player=player)
@@ -75,11 +75,22 @@ def join_post(code):
         taken = db.session.execute(db.select(Player.id).filter_by(game_id=game.id, name_key=key)).first()
         if taken:
             error = _("Someone is already playing as “{name}”. Pick another name.", name=name)
+    team_id = None
+    if game.team_scoring and not quiz.is_poll and game.team_join == "choose":
+        try:
+            team_id = int(request.form.get("team", ""))
+        except ValueError:
+            team_id = None
+        if not error and live.team_for(game, team_id) is None:
+            error = _("Pick a team.")
     if error:
         flash(error, "error")
-        return render_template("play_join.html", quiz=quiz, game=game, name=name), 400
+        return render_template("play_join.html", quiz=quiz, game=game, name=name, team_id=team_id), 400
     with live.registry.game_lock(game.id):
-        player = Player(game=game, name=name, name_key=name.casefold()[:MAX_NAME])
+        if game.team_scoring and not quiz.is_poll and game.team_join == "auto":
+            db.session.expire(game, ["players"])  # count everyone who joined meanwhile
+            team_id = live.assign_team(game).id
+        player = Player(game=game, name=name, name_key=name.casefold()[:MAX_NAME], team_id=team_id)
         db.session.add(player)
         db.session.commit()
         live.notify_host(game)
