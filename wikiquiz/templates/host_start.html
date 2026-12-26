@@ -15,9 +15,30 @@
     <p><a class="btn" href="{{ url_for('quizzes.edit', quiz_id=quiz.id) }}">{{ _('Open the editor') }}</a></p>
   {% else %}
     <p>{{ _('Opening the lobby shows the QR code and join link. Players can then join and wait for you to start.') }}</p>
-    <form method="post" action="{{ url_for('host.new_game', quiz_id=quiz.id) }}">
+    <form method="post" action="{{ url_for('host.new_game', quiz_id=quiz.id) }}" class="stack">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="btn btn-primary btn-big">{{ _('Open lobby') }}</button>
+      {% if not quiz.is_poll %}
+      <div class="team-setup">
+        <label class="check"><input type="checkbox" name="teams" value="1" id="teams-on"{% if teams.on %} checked{% endif %}> {{ _('Play in teams') }}</label>
+        <div class="stack team-fields">
+          <label>{{ _('Team names, one per line (2 to 8)') }}
+            <textarea name="team_names" rows="5" maxlength="400">{{ teams.names }}</textarea>
+          </label>
+          <fieldset class="kind-choice">
+            <legend>{{ _('How players get a team') }}</legend>
+            <label><input type="radio" name="team_join" value="choose"{% if teams.join == 'choose' %} checked{% endif %}> {{ _('They choose when they join') }}</label>
+            <label><input type="radio" name="team_join" value="auto"{% if teams.join == 'auto' %} checked{% endif %}> {{ _('Assigned automatically, to keep teams even') }}</label>
+          </fieldset>
+          <fieldset class="kind-choice">
+            <legend>{{ _('Team score') }}</legend>
+            <label><input type="radio" name="team_scoring" value="average"{% if teams.scoring == 'average' %} checked{% endif %}> {{ _('Average per player (fair when teams are uneven)') }}</label>
+            <label><input type="radio" name="team_scoring" value="sum"{% if teams.scoring == 'sum' %} checked{% endif %}> {{ _('Total of all players') }}</label>
+          </fieldset>
+          <p class="muted small">{{ _('A team that shares one phone can join under its team name instead.') }}</p>
+        </div>
+      </div>
+      {% endif %}
+      <div><button class="btn btn-primary btn-big">{{ _('Open lobby') }}</button></div>
     </form>
   {% endif %}
 </section>
@@ -27,7 +48,7 @@
   <ul class="user-list">
     {% for gm in past %}
       <li>
-        <span>{{ gm.created_at.strftime('%Y-%m-%d %H:%M') }} UTC · {{ _n('{n} player', '{n} players', gm.players|length) }}</span>
+        <span>{{ gm.created_at.strftime('%Y-%m-%d %H:%M') }} UTC · {{ _n('{n} player', '{n} players', gm.players|length) }}{% if gm.team_scoring %} · {{ _n('{n} team', '{n} teams', gm.teams|length) }}{% endif %}</span>
         <a href="{{ url_for('host.results', game_id=gm.id) }}">{{ _('Results') }}</a>
       </li>
     {% endfor %}

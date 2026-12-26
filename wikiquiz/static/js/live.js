@@ -59,6 +59,22 @@
   }
 
   /* One answer tile (div or button). opts: {button, onClick, count, total, correct, chosen, dim} */
+  /* Team standings: rank, colour dot, name, players, score. */
+  function teamBoard(rows, highlightId, scoring) {
+    if (!rows || !rows.length) return null;
+    return el('ol', { class: 'leaderboard team-board' }, rows.map(r =>
+      el('li', { class: `top-${r.rank} team-c${r.color}` + (r.id === highlightId ? ' me' : '') },
+        el('span', { class: 'rank' }, r.rank),
+        el('span', { class: 'team-dot' }),
+        el('span', { class: 'name' }, r.name),
+        el('span', { class: 'members muted' }, tn('{n} player', '{n} players', r.members)),
+        el('span', { class: 'score', title: scoring === 'sum' ? t('Total of all players') : t('Average per player') }, r.score))));
+  }
+
+  function teamTag(team) {
+    return team ? el('span', { class: `team-tag team-c${team.color}` }, team.name) : null;
+  }
+
   function answerTile(option, idx, opts) {
     opts = opts || {};
     const cls = ['answer', 'opt-' + (idx % 8)];
@@ -215,5 +231,5 @@
     return '';
   }
 
-  WQ.live = { connect, serverNow, countdown, timerBar, leaderboard, answerTile, results, describeAnswer, fmt };
+  WQ.live = { connect, serverNow, countdown, timerBar, leaderboard, teamBoard, teamTag, answerTile, results, describeAnswer, fmt };
 })();

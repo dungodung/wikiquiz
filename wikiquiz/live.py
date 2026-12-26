@@ -22,8 +22,8 @@ from . import commons
 from . import questiontypes as qt
 from .extensions import db, socketio
 from .i18n import N_, _
-from .models import Game, Player, Question, Quiz, Response, User, utcnow
-from .scoring import points_for, rank_players
+from .models import TEAM_JOIN, TEAM_SCORING, Game, Player, Question, Quiz, Response, Team, User, utcnow
+from .scoring import points_for, rank_players, rank_teams
 
 GRACE_MS = 500
 LEADERBOARD_SIZE = 10
@@ -314,6 +314,84 @@ def all_answered(game: Game) -> bool:
     return active <= answered
 
 
+# --- teams -----------------------------------------------------------------------
+
+MIN_TEAMS, MAX_TEAMS = 2, 8
+TEAM_NAME_MAX = 32
+# Default team names; their position is the team's colour (app.css .team-c0 … .team-c7).
+TEAM_COLOR_NAMES = (N_("Red"), N_("Blue"), N_("Green"), N_("Yellow"),
+                    N_("Purple"), N_("Orange"), N_("Teal"), N_("Pink"))
+
+
+class TeamError(ValueError):
+    pass
+
+
+def clean_team_names(text: str) -> list[str]:
+    """One name per line; blank lines and repeats are dropped."""
+    names, seen = [], set()
+    for line in (text or "").splitlines():
+        name = " ".join(line.split())[:TEAM_NAME_MAX]
+        if name and name.casefold() not in seen:
+            seen.add(name.casefold())
+            names.append(name)
+    if len(names) < MIN_TEAMS:
+        raise TeamError(N_("Teams need at least two names."))
+    if len(names) > MAX_TEAMS:
+        raise TeamError(N_("At most eight teams."))
+    return names
+
+
+def setup_teams(game: Game, names: list[str], scoring: str, join: str):
+    if scoring not in TEAM_SCORING or join not in TEAM_JOIN:
+        raise TeamError(N_("Unknown team setting."))
+    game.team_scoring = scoring
+    game.team_join = join
+    game.teams = [Team(position=i, name=n, color=i % len(TEAM_COLOR_NAMES)) for i, n in enumerate(names)]
+
+
+def assign_team(game: Game) -> Team | None:
+    """The team with the fewest players (the first one on a tie). Caller holds the game lock."""
+    if not game.team_scoring or not game.teams:
+        return None
+    sizes = {t.id: 0 for t in game.teams}
+    for p in game.players:
+        if not p.kicked and p.team_id in sizes:
+            sizes[p.team_id] += 1
+    return min(game.teams, key=lambda t: (sizes[t.id], t.position))
+
+
+def team_for(game: Game, team_id) -> Team | None:
+    return next((t for t in game.teams if t.id == team_id), None) if game.team_scoring else None
+
+
+def change_team(game: Game, player: Player, team_id) -> bool:
+    """Players may switch teams in the lobby, when they chose their team themselves."""
+    team = team_for(game, team_id)
+    if team is None or game.team_join != "choose" or game.state != "lobby" or player.kicked:
+        return False
+    player.team_id = team.id
+    db.session.commit()
+    return True
+
+
+def team_ranking(game: Game):
+    if not game.team_scoring:
+        return []
+    scores: dict[int, list[int]] = defaultdict(list)
+    for p in game.players:
+        if not p.kicked and p.team_id is not None:
+            scores[p.team_id].append(p.score)
+    rows = [(t.id, t.name, t.position, scores.get(t.id, [])) for t in game.teams]
+    return rank_teams(rows, game.team_scoring)
+
+
+def team_board(game: Game) -> list[dict]:
+    colors = {t.id: t.color for t in game.teams}
+    return [{"rank": r, "id": tid, "name": name, "score": score, "members": n, "color": colors[tid]}
+            for r, tid, name, score, n in team_ranking(game)]
+
+
 # --- timers ----------------------------------------------------------------------
 
 def ensure_timer(game: Game):
@@ -378,6 +456,10 @@ def base_snapshot(game: Game, ranked) -> dict:
         "section_count": len(secs),
         "question_total": sum(len(s.questions) for s in secs),
     }
+    if game.team_scoring:
+        d["teams"] = [{"id": t.id, "name": t.name, "color": t.color} for t in game.teams]
+        d["team_scoring"] = game.team_scoring
+        d["team_join"] = game.team_join
     if sec and game.state in ("section_intro", "question", "reveal", "leaderboard"):
         d["section"] = {
             "number": game.section_idx + 1,
@@ -423,6 +505,8 @@ def base_snapshot(game: Game, ranked) -> dict:
         d["leaderboard"] = [
             {"rank": r, "name": name, "score": score} for r, _pid, name, score in ranked[:LEADERBOARD_SIZE]
         ]
+        if game.team_scoring:
+            d["team_board"] = team_board(game)
     return d
 
 
@@ -474,7 +558,7 @@ def host_snapshot(game: Game, base: dict) -> dict:
     d = dict(base)
     online = registry.online_players(game.id)
     d["players"] = [
-        {"id": p.id, "name": p.name, "score": p.score, "online": p.id in online}
+        {"id": p.id, "name": p.name, "score": p.score, "online": p.id in online, "team_id": p.team_id}
         for p in game.players if not p.kicked
     ]
     secs, sec, q = _position(game)
@@ -515,6 +599,13 @@ def player_snapshot(game: Game, base: dict, player: Player, ranked, response: Re
         if response is not None:
             score -= response.points
     d["me"] = {"id": player.id, "name": player.name, "score": score, "rank": rank, "players": len(ranked)}
+    team = team_for(game, player.team_id)
+    if team is not None:
+        d["me"]["team"] = {"id": team.id, "name": team.name, "color": team.color}
+        if game.state in ("leaderboard", "finished"):
+            row = next((r for r in d.get("team_board", []) if r["id"] == team.id), None)
+            d["me"]["team"].update(rank=row and row["rank"], score=row and row["score"],
+                                   teams=len(d.get("team_board", [])))
     if response is not None and game.state in ("question", "reveal"):
         mine = {"option_id": response.option_id, "value": qt.response_value(response)}
         if game.state == "reveal" and d["question"]["scored"]:
@@ -691,6 +782,24 @@ def on_player_answer(data=None):
     return result
 
 
+def on_player_team(data=None):
+    entry = registry.get(request.sid)
+    if not entry or entry[1] != "player":
+        return _error(N_("Not connected as a player."), "en")
+    game_id, _role, player_id = entry
+    data = data if isinstance(data, dict) else {}
+    with registry.game_lock(game_id):
+        game = load_game(game_id)
+        player = db.session.get(Player, player_id, populate_existing=True)
+        if game is None or player is None:
+            return _error(N_("Game not found."), _game_lang(game_id))
+        if not change_team(game, player, _int(data.get("team_id"))):
+            return _error(N_("You can't change teams now."), game.quiz.ui_language)
+        _send_player(game, player)
+        notify_host(game)
+    return {"ok": True}
+
+
 def init_app(app):
     # Registered per app (Flask-SocketIO only queues decorator handlers before init_app).
     socketio.on_event("connect", on_connect)
@@ -701,3 +810,4 @@ def init_app(app):
     socketio.on_event("host:kick", on_host_kick)
     socketio.on_event("host:hide", on_host_hide)
     socketio.on_event("player:answer", on_player_answer)
+    socketio.on_event("player:team", on_player_team)

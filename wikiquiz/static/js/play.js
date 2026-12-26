@@ -42,8 +42,11 @@
       return;
     }
     if (s.me && !isPoll) scoreEl.textContent = tn('{n} pt', '{n} pts', s.me.score);
+    const nameEl = document.getElementById('me-name');
+    if (nameEl && s.me) nameEl.replaceChildren(s.me.name, s.me.team ? ' ' : '', L.teamTag(s.me.team) || '');
     const answered = (s.my_answer ? 'a' : '') + entriesOf(myValue(s)).length + (pending ? 'p' : '');
-    const key = [s.state, s.section && s.section.number, s.question && s.question.id, answered, lastError].join('|');
+    const team = s.me && s.me.team ? s.me.team.id : '';
+    const key = [s.state, s.section && s.section.number, s.question && s.question.id, answered, lastError, team].join('|');
     if (key === renderedKey) return;
     renderedKey = key;
     stopTimer();
@@ -56,6 +59,27 @@
   function myValue(s) {
     const v = s.my_answer && s.my_answer.value;
     return sentValue && entriesOf(sentValue).length > entriesOf(v).length ? sentValue : v;
+  }
+
+  const teamLine = s => {
+    const team = s.me && s.me.team;
+    if (!team || !team.rank) return null;
+    return el('p', { class: 'lead' }, t('Your team {team} is #{rank} of {teams}.', { team: team.name, rank: team.rank, teams: team.teams }));
+  };
+
+  /* In the lobby, players who chose their team can still switch. */
+  function teamPicker(s) {
+    const team = s.me && s.me.team;
+    if (!team) return null;
+    const parts = [el('p', {}, t('Your team:') + ' ', L.teamTag(team))];
+    if (s.team_join === 'choose' && s.teams.length > 1) {
+      parts.push(el('div', { class: 'team-switch' }, s.teams.filter(x => x.id !== team.id).map(x =>
+        el('button', { type: 'button', class: 'btn team-c' + x.color,
+          onclick: () => socket.timeout(8000).emit('player:team', { team_id: x.id }, (err, res) => {
+            if (err || !res || !res.ok) alert(err ? t('No response from the server. Try again.') : res.error);
+          }) }, t('Switch to {team}', { team: x.name })))));
+    }
+    return parts;
   }
 
   const rankLine = s => s.me && s.me.rank
@@ -257,6 +281,7 @@
     lobby: s => [center(
       el('h1', {}, t("You're in!")),
       el('p', { class: 'lead', lang: contentLang, dir: 'auto' }, s.quiz.title),
+      teamPicker(s),
       el('p', { class: 'muted' }, isPoll ? t('Waiting for the first question…') : t('Waiting for the quizmaster to start…')))],
 
     section_intro: s => [center(
@@ -318,14 +343,16 @@
     },
 
     leaderboard: s => [
-      center(el('div', { class: 'muted' }, t('After section {n}: {title}', { n: s.section.number, title: s.section.title })), rankLine(s)),
+      center(el('div', { class: 'muted' }, t('After section {n}: {title}', { n: s.section.number, title: s.section.title })), teamLine(s), rankLine(s)),
+      s.team_board ? L.teamBoard(s.team_board, s.me.team && s.me.team.id, s.team_scoring) : null,
       L.leaderboard(s.leaderboard, s.me && s.me.name),
     ],
 
     finished: s => isPoll
       ? [center(el('h1', {}, t('Thank you!')), el('p', { class: 'muted' }, t('The poll is over.')))]
       : [
-        center(el('h1', {}, t('Final results')), rankLine(s)),
+        center(el('h1', {}, t('Final results')), teamLine(s), rankLine(s)),
+        s.team_board ? L.teamBoard(s.team_board, s.me.team && s.me.team.id, s.team_scoring) : null,
         L.leaderboard(s.leaderboard, s.me && s.me.name),
         center(el('p', { class: 'muted' }, t('Thanks for playing!'))),
       ],

@@ -17,6 +17,16 @@
         <input name="name" value="{{ name }}" maxlength="32" required autofocus placeholder="{{ _('Name shown on the leaderboard') }}">
       </label>
       {% endif %}
+      {% if game.team_scoring and game.team_join == 'choose' and not quiz.is_poll %}
+      <fieldset class="team-pick">
+        <legend>{{ _('Your team') }}</legend>
+        {% for team in game.teams %}
+          <label class="team-option team-c{{ team.color }}"><input type="radio" name="team" value="{{ team.id }}" required{% if team.id == team_id %} checked{% endif %}> <span>{{ team.name }}</span></label>
+        {% endfor %}
+      </fieldset>
+      {% elif game.team_scoring and not quiz.is_poll %}
+        <p class="muted small">{{ _('You will be put in a team when you join.') }}</p>
+      {% endif %}
       <button class="btn btn-primary btn-big">{{ _('Join') }}</button>
     </form>
     {% if game.state != 'lobby' %}<p class="muted small">{{ _('The poll has already started. You can still join.') if quiz.is_poll else _('The quiz has already started. You can still join.') }}</p>{% endif %}
