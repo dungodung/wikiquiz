@@ -101,14 +101,16 @@ def import_gdoc():
     from ..gdoc_import import ImportFailed, fetch_doc_html, parse_gdoc_html
 
     url = request.form.get("url", "").strip() if request.method == "POST" else ""
+    kind = "poll" if (request.values.get("kind") == "poll") else "quiz"
+    page = dict(url=url, kind=kind, labels=questiontypes.LABELS)
     if request.method == "GET" or not url:
-        return render_template("import.html", url=url, result=None)
+        return render_template("import.html", result=None, **page)
     try:
         html = fetch_doc_html(url, current_app.config["WIKIQUIZ_USER_AGENT"])
-        result = parse_gdoc_html(html)
+        result = parse_gdoc_html(html, kind)
     except ImportFailed as e:
         flash(str(e), "error")
-        return render_template("import.html", url=url, result=None)
+        return render_template("import.html", result=None, **page)
     result.data["language"] = g.lang
     problems = quizdata.problems(result.data)
     if request.form.get("action") == "create":
@@ -116,4 +118,10 @@ def import_gdoc():
         commons.warm_cache(quizdata.image_names(result.data))
         flash(_n("Imported “{title}” with {n} question.", "Imported “{title}” with {n} questions.", quiz.question_count, title=quiz.title), "success")
         return redirect(url_for("quizzes.edit", quiz_id=quiz.id))
-    return render_template("import.html", url=url, result=result, problems=problems)
+    return render_template("import.html", result=result, problems=problems, **page)
+
+
+@bp.get("/import/help")
+def import_help():
+    """How to write a Google Doc for the importer, with an example for every question type."""
+    return render_template("help_import.html", labels=questiontypes.LABELS)

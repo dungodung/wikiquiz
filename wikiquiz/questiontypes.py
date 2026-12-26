@@ -69,6 +69,26 @@ TYPES: dict[str, QType] = {
     "map": QType("map", False, False),
     "number": QType("number", False, False),
 }
+
+# Names shown to quizmasters (same as the editor's), translated with i18n.gettext.
+LABELS: dict[str, str] = {
+    "single_choice": N_("Single choice"),
+    "multi_select": N_("Multiple select"),
+    "true_false": N_("True or false"),
+    "type_answer": N_("Type the answer"),
+    "ordering": N_("Put in order"),
+    "number_guess": N_("Guess the number"),
+    "map_pin": N_("Find on the map"),
+    "poll_choice": N_("Multiple choice"),
+    "yes_no": N_("Yes or no"),
+    "word_cloud": N_("Word cloud"),
+    "open_text": N_("Open answers"),
+    "scale": N_("Scale"),
+    "ranking": N_("Ranking"),
+    "map": N_("Pins on a map"),
+    "number": N_("Number"),
+}
+
 QUIZ_TYPES = [k for k, v in TYPES.items() if v.scored]
 POLL_TYPES = [k for k, v in TYPES.items() if not v.scored]
 

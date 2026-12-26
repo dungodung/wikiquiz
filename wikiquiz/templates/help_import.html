@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}{{ _('How to write a Google Doc for WikiQuiz') }} · WikiQuiz{% endblock %}
+{#
+  One example per question type. Each example: tag (type name in the reader's language, with
+  anything that follows it), question, and the indented items: (text, bold?).
+#}
+{% macro example(type, question, items=(), extra='', tag=True) -%}
+<div class="doc-example" lang="{{ g.lang }}">
+  <ol><li>{% if tag %}<span class="doc-tag">[{{ _(labels[type]) }}{{ extra }}]</span> {% endif %}{{ question }}
+    {% if items %}<ol>{% for text, bold in items %}<li>{% if bold %}<strong>{{ text }}</strong>{% else %}{{ text }}{% endif %}</li>{% endfor %}</ol>{% endif %}
+  </li></ol>
+</div>
+{%- endmacro %}
+{% macro row(type, what, ex) -%}
+<tr id="type-{{ type }}">
+  <th scope="row">{{ _(labels[type]) }}</th>
+  <td>{{ what }}</td>
+  <td>{{ ex }}</td>
+</tr>
+{%- endmacro %}
+{% block content %}
+<div class="help-page">
+<h1>{{ _('How to write a Google Doc for WikiQuiz') }}</h1>
+<p class="lead">{{ _('Write your quiz or poll in Google Docs, then paste the link on the import page. You can check the preview before anything is created, and fix the rest in the editor afterwards.') }}</p>
+<p><a class="btn btn-primary" href="{{ url_for('quizzes.import_gdoc') }}">{{ _('Import from Google Docs') }}</a></p>
+
+<section class="card">
+  <h2>{{ _('The layout') }}</h2>
+  {% include "_import_basics.html" %}
+  <p>{{ _('A short example:') }}</p>
+  <div class="doc-example" lang="{{ g.lang }}">
+    <p class="doc-title">{{ _('Wikimedia trivia') }}</p>
+    <p class="doc-h1">{{ _('Projects') }}</p>
+    <ol>
+      <li>{{ _('Which project collects structured data?') }}
+        <ol><li>Wikisource</li><li><strong>Wikidata</strong></li><li>Wikinews</li></ol></li>
+      <li><span class="doc-tag">[{{ _(labels.number_guess) }}]</span> {{ _('In which year was Wikipedia launched?') }}
+        <ol><li>2001</li></ol></li>
+    </ol>
+    <p class="doc-file">File:Wikipedia-logo-v2.svg</p>
+  </div>
+</section>
+
+<section class="card">
+  <h2>{{ _('Question types') }}</h2>
+  <p>{{ _html('Put the type in square brackets at the start or the end of the question, like <code>[{type}]</code>. You can write the type’s name in any language WikiQuiz is available in, in capitals or not.', type=_(labels.word_cloud)) }}</p>
+  <p>{{ _('A question without a type is single choice; if more than one answer is bold, it is multiple select. In a poll, it is multiple choice.') }}</p>
+  <p>{{ _html('Choose <strong>Quiz</strong> or <strong>Poll</strong> on the import page. Poll question types also work in quizzes, where they score no points.') }}</p>
+
+  <h3>{{ _('Quiz questions') }}</h3>
+  <table class="help-types">
+    <thead><tr><th scope="col">{{ _('Type') }}</th><th scope="col">{{ _('Under the question') }}</th><th scope="col">{{ _('Example') }}</th></tr></thead>
+    <tbody>
+    {{ row('single_choice', _('The answers as indented items; make the correct one bold. No type needed.'),
+           example('single_choice', _('What is the capital of Australia?'), [('Sydney', False), ('Canberra', True), ('Melbourne', False)], tag=False)) }}
+    {{ row('multi_select', _('The answers; make every correct one bold. Players score only if they pick exactly the bold ones. The type is optional when more than one answer is bold.'),
+           example('multi_select', _('Which of these are Wikimedia projects?'), [('Wikidata', True), ('Facebook', False), ('Wikivoyage', True)])) }}
+    {{ row('true_false', _('Two items, true and false; make the right one bold.'),
+           example('true_false', _('Wikipedia was launched in 2001.'), [(_('True'), True), (_('False'), False)])) }}
+    {{ row('type_answer', _('Every accepted answer as an item. Case, accents and punctuation are ignored when checking.'),
+           example('type_answer', _('What is the capital of Serbia?'), [('Belgrade', False), ('Beograd', False)])) }}
+    {{ row('ordering', _('The items in the right order. Players see them shuffled.'),
+           example('ordering', _('Oldest first: put these projects in the order they were launched.'), [('Wikipedia', False), ('Wiktionary', False), ('Wikidata', False)])) }}
+    {{ row('number_guess', _('One item with the answer. Add ± and a number for how far off still gets full points, and a unit if you like. Spaces or commas between thousands are fine.'),
+           example('number_guess', _('How high is Mount Everest, in metres?'), [('8849 ± 50 m', False)])) }}
+    {{ row('map_pin', _('One item with the coordinates: decimal degrees (44.82, 20.46) or as on Wikipedia (44°49′N 20°28′E). Add ± and a distance in km for full points; the default is 500 km.'),
+           example('map_pin', _('Where is Belgrade?'), [('44°49′14″N 20°27′44″E ± 100 km', False)])) }}
+    </tbody>
+  </table>
+
+  <h3>{{ _('Poll questions') }}</h3>
+  <table class="help-types">
+    <thead><tr><th scope="col">{{ _('Type') }}</th><th scope="col">{{ _('Under the question') }}</th><th scope="col">{{ _('Example') }}</th></tr></thead>
+    <tbody>
+    {{ row('poll_choice', _('The answers as indented items. No type needed in a poll. To let people pick several answers, use the multiple select type.'),
+           example('multi_select', _('Which projects do you edit?'), [('Wikipedia', False), ('Wikidata', False), ('Commons', False)])) }}
+    {{ row('yes_no', _('Nothing: Yes and No are added for you.'),
+           example('yes_no', _('Is this your first Wikimedia event?'))) }}
+    {{ row('word_cloud', _('Nothing. To limit how many words each person can send, add the number after a colon.'),
+           example('word_cloud', _('Describe Wikipedia in one word.'), extra=': 3')) }}
+    {{ row('open_text', _('Nothing. A number after a colon limits how many answers each person can send.'),
+           example('open_text', _('What should we improve next time?'))) }}
+    {{ row('scale', _('Two items: the lowest and the highest value, each with a label if you like. Without them, the scale goes from 1 to 10.'),
+           example('scale', _('How useful was this session?'), [('1: ' ~ _('Not at all'), False), ('5: ' ~ _('Completely'), False)])) }}
+    {{ row('ranking', _('The items to rank. Participants put them in their own order.'),
+           example('ranking', _('Which projects matter most to you? Put your favourite first.'), [('Wikipedia', False), ('Wikidata', False), ('Commons', False)])) }}
+    {{ row('map', _('Nothing. Participants tap a world map.'),
+           example('map', _('Where are you from?'))) }}
+    {{ row('number', _('Nothing. To show a unit, add it after a colon.'),
+           example('number', _('How many edits have you made?'), extra=': ' ~ _('edits'))) }}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>{{ _('Good to know') }}</h2>
+  <ul>
+    <li>{{ _('If something can’t be read, the preview lists it, and you can still import and fix it in the editor.') }}</li>
+    <li>{{ _('Text in square brackets that isn’t a question type stays part of the question.') }}</li>
+    <li>{{ _('Time limits and points are set in the editor after importing.') }}</li>
+  </ul>
+</section>
+</div>
+{% endblock %}

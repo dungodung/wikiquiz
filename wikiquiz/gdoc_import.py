@@ -6,6 +6,12 @@ Expected document format:
 * **Heading 1** (or Heading 2) -> a new section
 * a top-level numbered/bulleted list item -> a question
 * the nested (level 2) list items under it -> its answers; the **bold** one is correct
+* a question type in square brackets at the start or end of the question, e.g.
+  ``[Word cloud]`` or ``[Guess the number]`` (the type's name in any interface
+  language). Without one, a question with answers is single choice (several bold
+  answers: multiple select), or multiple choice in a poll. See TYPE_SYNTAX below
+  for what the answers mean for each type; the help page (help_import.html)
+  documents it for quizmasters.
 * a line containing a Commons file (``File:Foo.jpg``, a commons.wikimedia.org or
   upload.wikimedia.org URL) -> image of the section/question just above it
 * other paragraphs right after a heading -> section description; right after a
@@ -24,9 +30,11 @@ from urllib.parse import parse_qs, urlparse
 import requests
 from bs4 import BeautifulSoup, NavigableString, Tag
 
+from . import i18n
+from . import questiontypes as qt
 from .commons import looks_like_file, normalize_filename
 from .i18n import _, _n
-from .quizdata import clean
+from .quizdata import MAX_OPTIONS, clean
 
 DOC_ID_RE = re.compile(r"/document/(?:u/\d+/)?d/([A-Za-z0-9_-]{20,})")
 EXPORT_URL = "https://docs.google.com/document/d/{id}/export?format=html"
@@ -176,13 +184,207 @@ def _iter_blocks(body: Tag):
             yield child
 
 
-def parse_gdoc_html(html: str) -> ParseResult:
+# --- question types ------------------------------------------------------------------
+
+TAG_RE = re.compile(r"^\s*\[([^\[\]]{1,60})\]\s*|\s*\[([^\[\]]{1,60})\]\s*$")
+PLUS_MINUS = r"(?:±|\+/-|\+-|\+ -)"
+NUMBER_RE = re.compile(r"-?\d[\d\s.,'\u00a0\u202f]*")
+COORD_RE = re.compile(
+    r"(-?\d+(?:\.\d+)?)\s*°?\s*(?:(\d+(?:\.\d+)?)\s*['′’]\s*)?(?:(\d+(?:\.\d+)?)\s*(?:\"|″|''|”)\s*)?([NSEWnsew])?(?![\d.])"
+)
+RADIUS_RE = re.compile(PLUS_MINUS + r"\s*(\d+(?:[.,]\d+)?)\s*km\b", re.I)
+
+
+def _key(name: str) -> str:
+    return " ".join(name.casefold().replace("_", " ").split())
+
+
+def _type_names() -> dict[str, str]:
+    """Every name a question type may be called in a tag: its label in each interface language."""
+    names: dict[str, str] = {}
+    for type_, label in qt.LABELS.items():
+        names[_key(type_)] = type_
+        for lang in i18n.LANGUAGES:
+            names[_key(i18n.gettext(label, lang))] = type_
+    return names
+
+
+def _split_tag(text: str) -> tuple[str, str | None, str]:
+    """(question text without the tag, the type, what follows the type in the tag)."""
+    m = TAG_RE.search(text)
+    if not m:
+        return text, None, ""
+    inner = m.group(1) or m.group(2)
+    name, extra = re.match(r"([^:,;]*)(?:[:,;](.*))?$", inner, re.S).groups()
+    extra = extra or ""
+    type_ = _type_names().get(_key(name))
+    if type_ is None:
+        return text, "?" + inner.strip(), ""
+    return (text[:m.start()] + " " + text[m.end():]).strip(), type_, extra.strip()
+
+
+def parse_number(text: str) -> float | None:
+    """A number as people write it: 1969, -3.5, 7 000 000, 1,234,567, 3,5 (decimal comma)."""
+    m = NUMBER_RE.search(text or "")
+    if not m:
+        return None
+    raw = re.sub(r"[\s'\u00a0\u202f]", "", m.group(0)).rstrip(".,")
+    if "," in raw and "." in raw:
+        # The last one is the decimal separator.
+        dec = "." if raw.rfind(".") > raw.rfind(",") else ","
+        raw = raw.replace("," if dec == "." else ".", "").replace(",", ".")
+    elif "," in raw:
+        raw = raw.replace(",", "") if re.fullmatch(r"-?\d{1,3}(,\d{3})+", raw) else raw.replace(",", ".")
+    elif raw.count(".") > 1:
+        raw = raw.replace(".", "")  # 7.000.000
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
+def _whole(n: float) -> int | float:
+    return int(n) if n == int(n) else n
+
+
+def parse_number_answer(text: str) -> dict | None:
+    """"1969", "1969 ± 2", "8849 ± 50 m" -> {"answer", "tolerance", "unit"}."""
+    m = re.match(r"\s*(-?\d[\d\s.,'\u00a0\u202f]*?)\s*(?:" + PLUS_MINUS + r"\s*(\d[\d.,]*))?\s*([^\d\s±.,'].*)?$",
+                 text or "")
+    if not m:
+        return None
+    answer = parse_number(m.group(1))
+    if answer is None:
+        return None
+    tolerance = parse_number(m.group(2)) if m.group(2) else 0
+    return {"answer": _whole(answer), "tolerance": _whole(abs(tolerance or 0)), "unit": (m.group(3) or "").strip()}
+
+
+def parse_coordinates(text: str) -> dict | None:
+    """"44.82, 20.46", "44°49′14″N 20°27′44″E", "-33.86 151.21 ± 100 km" -> {"lat", "lon", "radius_km"?}."""
+    text = text or ""
+    out: dict = {}
+    r = RADIUS_RE.search(text)
+    if r:
+        out["radius_km"] = _whole(float(r.group(1).replace(",", ".")))
+        text = text[:r.start()] + text[r.end():]
+    parts = []
+    for m in COORD_RE.finditer(text):
+        deg, minutes, seconds, hemi = m.groups()
+        value = abs(float(deg)) + float(minutes or 0) / 60 + float(seconds or 0) / 3600
+        if deg.startswith("-") or (hemi and hemi.upper() in "SW"):
+            value = -value
+        parts.append((value, hemi.upper() if hemi else None))
+    if len(parts) != 2:
+        return None
+    (a, ha), (b, hb) = parts
+    if ha in ("E", "W") or hb in ("N", "S"):
+        a, b = b, a
+    if not (-90 <= a <= 90 and -180 <= b <= 180):
+        return None
+    out.update(lat=round(a, 5), lon=round(b, 5))
+    return out
+
+
+def parse_scale_end(text: str) -> tuple[int, str] | None:
+    """"1", "1: Not at all", "10 = Completely", "0 – Never" -> (value, label)."""
+    m = re.match(r"\s*(-?\d+)\s*(?:[:=–—-]\s*|\s)?(.*)$", text or "")
+    if not m:
+        return None
+    return int(m.group(1)), m.group(2).strip()
+
+
+def _finish_question(q: dict, kind: str, warnings: list[str]) -> dict:
+    """Decide a question's type from its tag and answers, and read the type's settings."""
+    tag, extra = q.pop("tag", None), q.pop("tag_extra", "")
+    short = q["text"][:60]
+    if len(q["options"]) > MAX_OPTIONS:
+        warnings.append(_n("Only the first {n} answer of “{text}” was imported.",
+                           "Only the first {n} answers of “{text}” were imported.", MAX_OPTIONS, text=short))
+        del q["options"][MAX_OPTIONS:]
+    options = q["options"]
+    if tag and tag.startswith("?"):
+        warnings.append(_("“[{tag}]” is not a question type, so it was kept in the question text: “{text}”.",
+                          tag=tag[1:], text=short))
+        tag = None
+    if tag is None:
+        if kind == "poll":
+            tag = "poll_choice"
+        else:
+            tag = "multi_select" if sum(o["correct"] for o in options) > 1 else "single_choice"
+    if kind == "poll":
+        # In a poll, "multiple select" means people may pick several answers.
+        if tag == "multi_select":
+            tag, q["settings"] = "poll_choice", {"multiple": True}
+        elif tag == "single_choice":
+            tag = "poll_choice"
+        elif tag == "true_false":
+            tag = "yes_no"
+    q["type"] = tag
+    spec = qt.TYPES[tag]
+    settings = q.setdefault("settings", {})
+
+    def first_answer():
+        if not options:
+            warnings.append(_("“{text}” needs its answer as an indented item below it.", text=short))
+            return None
+        if len(options) > 1:
+            warnings.append(_("Only the first indented item under “{text}” was used.", text=short))
+        return options[0]["text"]
+
+    if tag in ("number_guess", "map_pin"):
+        raw = first_answer()
+        if raw is not None:
+            parsed = parse_number_answer(raw) if tag == "number_guess" else parse_coordinates(raw)
+            if parsed is None:
+                warnings.append(_("Could not read “{answer}” (question “{text}”). Fix it in the editor.",
+                                  answer=raw[:60], text=short))
+            else:
+                settings.update(parsed)
+    elif tag == "scale":
+        ends = [parse_scale_end(o["text"]) for o in options[:2]]
+        if len(options) == 2 and all(ends):
+            (lo, lo_label), (hi, hi_label) = ends
+            settings.update(min=lo, max=hi, min_label=lo_label, max_label=hi_label)
+        elif options:
+            warnings.append(_("A scale needs two indented items, for the lowest and highest value (question “{text}”).",
+                              text=short))
+    elif tag == "number":
+        settings["unit"] = extra
+        extra = ""
+        if options:
+            warnings.append(_("Answers under “{text}” were ignored: this type of question has none.", text=short))
+    elif tag in ("word_cloud", "open_text"):
+        if extra:
+            n = parse_number(extra)
+            if n is None or n < 1:
+                warnings.append(_("“{value}” is not a number of answers per person (question “{text}”).",
+                                  value=extra, text=short))
+            else:
+                settings["entries"] = int(n)
+            extra = ""
+    elif tag in ("true_false", "yes_no") and not options:
+        labels = (N_TRUE, N_FALSE) if tag == "true_false" else (N_YES, N_NO)
+        q["options"] = [{"text": _(label), "correct": False} for label in labels]
+    if extra:
+        warnings.append(_("Ignored “{extra}” in the type of question “{text}”.", extra=extra, text=short))
+    if not spec.options and options and tag not in ("number_guess", "map_pin", "scale", "number"):
+        warnings.append(_("Answers under “{text}” were ignored: this type of question has none.", text=short))
+    return q
+
+
+N_TRUE, N_FALSE, N_YES, N_NO = i18n.N_("True"), i18n.N_("False"), i18n.N_("Yes"), i18n.N_("No")
+
+
+def parse_gdoc_html(html: str, kind: str = "quiz") -> ParseResult:
     soup = BeautifulSoup(html, "html.parser")
     bold = _bold_classes(soup)
     body = soup.body or soup
     warnings: list[str] = []
 
-    quiz = {"title": "", "description": "", "sections": []}
+    quiz = {"title": "", "description": "", "kind": kind, "sections": []}
+    if kind == "poll":
+        quiz["default_time_limit"] = 0
     section: dict | None = None
     question: dict | None = None
     last_target: dict | None = None  # where a following Commons reference attaches
@@ -219,7 +421,8 @@ def parse_gdoc_html(html: str) -> ParseResult:
             if not text:
                 continue
             if _list_level(block) == 0:
-                question = {"text": text, "image": "", "options": []}
+                text, tag, extra = _split_tag(text)
+                question = {"text": text, "image": "", "options": [], "tag": tag, "tag_extra": extra}
                 ensure_section()["questions"].append(question)
                 last_target = question
             else:
@@ -258,8 +461,9 @@ def parse_gdoc_html(html: str) -> ParseResult:
             embedded_images,
         ))
     for i, sec in enumerate(quiz["sections"], 1):
+        sec["questions"] = [_finish_question(q, kind, warnings) for q in sec["questions"]]
         if not sec["title"]:
             sec["title"] = _("Section {n}", n=i)
     if not quiz["title"]:
-        quiz["title"] = _("Imported quiz")
+        quiz["title"] = _("Imported poll") if kind == "poll" else _("Imported quiz")
     return ParseResult(data=clean(quiz), warnings=warnings)
