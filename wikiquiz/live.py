@@ -236,11 +236,18 @@ def submit_answer(game: Game, player: Player, question_id, answer: dict) -> dict
         return _error(N_("You are not in this game."), lang)
     if game.state != "question" or game.current_question_id != question_id:
         return _error(N_("This question is closed."), lang)
+    question = db.session.get(Question, question_id)
+    return record_answer(game, player, question, answer, game.question_started_ms, game.question_deadline_ms)
+
+
+def record_answer(game: Game, player: Player, question: Question, answer: dict,
+                  started_ms: int, deadline: int | None) -> dict:
+    """Check, grade and store an answer to a question that is open for this player."""
+    lang = game.quiz.ui_language
     t = now_ms()
-    deadline = game.question_deadline_ms
     if deadline is not None and t > deadline + GRACE_MS:
         return _error(N_("Time's up!"), lang)
-    question = db.session.get(Question, question_id)
+    question_id = question.id
     try:
         value = qt.parse_answer(question, answer)
     except qt.AnswerError as e:
@@ -260,8 +267,8 @@ def submit_answer(game: Game, player: Player, question_id, answer: dict) -> dict
             return {"ok": True, "value": value}
     elif previous is not None:
         return _error(N_("You already answered."), lang, "already_answered")
-    limit = deadline - game.question_started_ms if deadline is not None else 0
-    elapsed = max(0, t - game.question_started_ms)
+    limit = deadline - started_ms if deadline is not None else 0
+    elapsed = max(0, t - started_ms)
     if limit:
         elapsed = min(elapsed, limit)
     fraction = None if game.quiz.is_poll else qt.grade(question, value)
@@ -470,37 +477,11 @@ def base_snapshot(game: Game, ranked) -> dict:
             "is_last": game.section_idx + 1 >= len(secs),
         }
     if q and game.state in ("question", "reveal"):
-        spec = qt.qtype(q.type)
-        scored = spec.scored and not game.quiz.is_poll
-        d["question"] = {
-            "id": q.id,
-            "number": sum(len(s.questions) for s in secs[: game.section_idx]) + game.question_idx + 1,
-            "number_in_section": game.question_idx + 1,
-            "type": q.type,
-            "input": spec.input,
-            "multiple": spec.multiple or bool((q.settings or {}).get("multiple")),
-            "scored": scored,
-            "settings": qt.public_settings(q.type, q.settings),
-            "text": q.text,
-            "image": _image(q.image),
-            "points": q.points if scored else 0,
-            # "Type the answer" options are the accepted answers: never sent before the reveal.
-            "options": [] if spec.input == "text" else
-            [{"id": o.id, "text": o.text} for o in qt.display_options(q, f"{game.id}-{q.id}")],
-            "started_ms": game.question_started_ms,
-            "deadline_ms": game.question_deadline_ms,
-        }
+        d["question"] = question_payload(
+            game, q, sum(len(s.questions) for s in secs[: game.section_idx]) + game.question_idx + 1,
+            game.question_idx + 1, game.question_started_ms, game.question_deadline_ms)
         if game.state == "reveal":
-            results = question_results(game, q)
-            key = qt.answer_key(q) if scored else {}
-            right = key.get("options") or []
-            d["reveal"] = {
-                "correct_option_id": right[0] if len(right) == 1 else None,
-                "correct_option_ids": right,
-                "counts": results.get("counts", {}),
-                "key": key,
-                "results": results,
-            }
+            d["reveal"] = reveal_payload(game, q)
     if game.state in ("leaderboard", "finished") and not game.quiz.is_poll:
         d["leaderboard"] = [
             {"rank": r, "name": name, "score": score} for r, _pid, name, score in ranked[:LEADERBOARD_SIZE]
@@ -508,6 +489,44 @@ def base_snapshot(game: Game, ranked) -> dict:
         if game.team_scoring:
             d["team_board"] = team_board(game)
     return d
+
+
+def question_payload(game: Game, q: Question, number: int, number_in_section: int,
+                     started_ms: int | None, deadline_ms: int | None) -> dict:
+    spec = qt.qtype(q.type)
+    scored = spec.scored and not game.quiz.is_poll
+    return {
+        "id": q.id,
+        "number": number,
+        "number_in_section": number_in_section,
+        "type": q.type,
+        "input": spec.input,
+        "multiple": spec.multiple or bool((q.settings or {}).get("multiple")),
+        "scored": scored,
+        "settings": qt.public_settings(q.type, q.settings),
+        "text": q.text,
+        "image": _image(q.image),
+        "points": q.points if scored else 0,
+        # "Type the answer" options are the accepted answers: never sent before the reveal.
+        "options": [] if spec.input == "text" else
+        [{"id": o.id, "text": o.text} for o in qt.display_options(q, f"{game.id}-{q.id}")],
+        "started_ms": started_ms,
+        "deadline_ms": deadline_ms,
+    }
+
+
+def reveal_payload(game: Game, q: Question) -> dict:
+    scored = qt.qtype(q.type).scored and not game.quiz.is_poll
+    results = question_results(game, q)
+    key = qt.answer_key(q) if scored else {}
+    right = key.get("options") or []
+    return {
+        "correct_option_id": right[0] if len(right) == 1 else None,
+        "correct_option_ids": right,
+        "counts": results.get("counts", {}),
+        "key": key,
+        "results": results,
+    }
 
 
 def question_results(game: Game, q: Question) -> dict:

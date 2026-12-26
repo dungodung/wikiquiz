@@ -5,7 +5,8 @@
 {% block footer %}{% endblock %}
 {% block main_class %}{% endblock %}
 {% block content %}
-<div class="play" id="play" data-game-id="{{ game.id }}" data-content-lang="{{ quiz.language }}" data-kind="{{ quiz.kind }}">
+<div class="play" id="play" data-game-id="{{ game.id }}" data-content-lang="{{ quiz.language }}" data-kind="{{ quiz.kind }}"
+     data-mode="{{ game.mode }}" data-self-url="{{ url_for('play.self_state', code=quiz.join_code)|replace('/s/state', '/s') }}">
   <div class="play-top">
     {% if quiz.is_poll %}
       <span lang="{{ quiz.language }}" dir="auto">{{ quiz.title }}</span>
@@ -20,7 +21,7 @@
 <div class="conn-banner hidden" id="conn">{{ _('Reconnecting…') }}</div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
+{% if not game.is_self_paced %}<script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>{% endif %}
 <script src="{{ url_for('static', filename='vendor/Sortable.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/common.js', v=version) }}"></script>
 <script src="{{ url_for('static', filename='js/map.js', v=version) }}"></script>

@@ -29,7 +29,10 @@
       {% endif %}
       <button class="btn btn-primary btn-big">{{ _('Join') }}</button>
     </form>
-    {% if game.state != 'lobby' %}<p class="muted small">{{ _('The poll has already started. You can still join.') if quiz.is_poll else _('The quiz has already started. You can still join.') }}</p>{% endif %}
+    {% if game.is_self_paced %}
+      <p class="muted small">{{ _('Play at your own pace: no need to wait for the others.') }}
+        {% if game.closes_at %}{{ _('Open until {date} UTC.', date=game.closes_at.strftime('%Y-%m-%d %H:%M')) }}{% endif %}</p>
+    {% elif game.state != 'lobby' %}<p class="muted small">{{ _('The poll has already started. You can still join.') if quiz.is_poll else _('The quiz has already started. You can still join.') }}</p>{% endif %}
   {% endif %}
 </section>
 {% endblock %}

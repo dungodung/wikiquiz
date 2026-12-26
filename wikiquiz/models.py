@@ -104,7 +104,7 @@ class Quiz(db.Model):
 
     def active_game(self) -> Game | None:
         for g in reversed(self.games):
-            if g.state != "finished":
+            if not g.is_over:
                 return g
         return None
 
@@ -182,7 +182,9 @@ class AnswerOption(db.Model):
     question: Mapped[Question] = relationship(back_populates="options")
 
 
-GAME_STATES = ("lobby", "section_intro", "question", "reveal", "leaderboard", "finished")
+# "open" is the one state of a self-paced game: each player has their own position.
+GAME_STATES = ("lobby", "section_intro", "question", "reveal", "leaderboard", "open", "finished")
+GAME_MODES = ("live", "self")
 
 
 class Game(db.Model):
@@ -194,6 +196,10 @@ class Game(db.Model):
     quiz_id: Mapped[int] = mapped_column(ForeignKey("quizzes.id", ondelete="CASCADE"), index=True)
     host_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     state: Mapped[str] = mapped_column(String(20), default="lobby")
+    # "live" (the quizmaster runs it on a screen) or "self" (a link players take at their own pace).
+    mode: Mapped[str] = mapped_column(String(8), default="live", server_default="live")
+    # Self-paced: when the link stops taking answers (None = until the quizmaster closes it).
+    closes_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Indexes into live.playable_sections(quiz) and that section's questions.
     section_idx: Mapped[int] = mapped_column(Integer, default=-1)
     question_idx: Mapped[int] = mapped_column(Integer, default=-1)
@@ -212,6 +218,16 @@ class Game(db.Model):
 
     quiz: Mapped[Quiz] = relationship(back_populates="games")
     host: Mapped[User | None] = relationship()
+
+    @property
+    def is_self_paced(self) -> bool:
+        return self.mode == "self"
+
+    @property
+    def is_over(self) -> bool:
+        """Finished, or a self-paced game past its closing time (closed for real on the next visit)."""
+        return self.state == "finished" or (
+            self.closes_at is not None and self.state != "finished" and utcnow() >= self.closes_at)
     players: Mapped[list[Player]] = relationship(
         back_populates="game", cascade="all, delete-orphan", order_by="Player.id"
     )
@@ -253,6 +269,11 @@ class Player(db.Model):
     team_id: Mapped[int | None] = mapped_column(
         ForeignKey("teams.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    # Self-paced games: the player's own place in the quiz (index into the list of all
+    # questions) and when their current question started; finished_at once they are through.
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    question_started_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     game: Mapped[Game] = relationship(back_populates="players")
     team: Mapped[Team | None] = relationship(back_populates="players")
