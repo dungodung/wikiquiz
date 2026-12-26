@@ -492,3 +492,18 @@ button.answer:disabled { cursor: default; }
 .team-option:has(input:checked) { box-shadow: 0 0 0 2px var(--team); }
 .team-switch { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .team-switch .btn { border-left: 4px solid var(--team); }
+
+/* Self-paced links */
+.self-form { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+.self-form select { width: auto; }
+.self-share { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.self-qr { width: 160px; height: 160px; background: #fff; padding: 6px; border-radius: 8px; }
+.self-share .stack { flex: 1; min-width: 240px; }
+.copy-row { display: flex; gap: 8px; margin-top: 4px; }
+.copy-row input { flex: 1; font-weight: 400; }
+.code-inline { font-family: ui-monospace, monospace; font-size: 1.3rem; letter-spacing: .15em; }
+.self-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.self-actions form { margin: 0; }
+.self-table { width: 100%; border-collapse: collapse; }
+.self-table th, .self-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.self-table .num { text-align: right; font-variant-numeric: tabular-nums; }

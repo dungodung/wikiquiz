@@ -10,6 +10,8 @@
   const gameId = parseInt(root.dataset.gameId, 10);
   const contentLang = root.dataset.contentLang;
   const isPoll = root.dataset.kind === 'poll';
+  // Self-paced: no quizmaster; the player moves on by themselves and talks to the server over HTTP.
+  const selfMode = root.dataset.mode === 'self';
 
   let renderedKey = null;
   let stopTimer = () => {};
@@ -23,7 +25,54 @@
   const MULTI = ['words', 'longtext'];
   const entriesOf = v => !v ? [] : v.words ? v.words : v.texts ? v.texts.map(x => x.text) : v.text ? [v.text] : [];
 
-  const socket = L.connect({ role: 'player', game_id: gameId }, onState);
+  const socket = selfMode ? selfTransport(root.dataset.selfUrl) : L.connect({ role: 'player', game_id: gameId }, onState);
+
+  /* The few socket calls play.js makes, done over HTTP; the state is fetched again after each one,
+     and when the current question's time runs out. */
+  function selfTransport(base) {
+    const banner = document.getElementById('conn');
+    let timer = null;
+    const tr = {
+      timeout() { return tr; },
+      disconnect() { clearTimeout(timer); },
+      emit(event, data, cb) {
+        const path = { 'player:answer': '/answer', 'player:next': '/next' }[event];
+        WQ.api('POST', base + path, data).then(
+          res => { if (cb) cb(null, res); if (res && res.ok) refresh(); },
+          err => { if (cb) cb(err); });
+      },
+    };
+    function refresh() {
+      clearTimeout(timer);
+      fetch(base + '/state', { credentials: 'same-origin', cache: 'no-store' })
+        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(s => {
+          banner.classList.add('hidden');
+          L.syncClock(s.server_now);
+          onState(s);
+          const q = s.question;
+          if (s.state === 'question' && q && q.deadline_ms) {
+            timer = setTimeout(refresh, Math.max(0, q.deadline_ms - L.serverNow()) + 900);
+          }
+        })
+        .catch(() => { banner.classList.remove('hidden'); timer = setTimeout(refresh, 3000); });
+    }
+    refresh();
+    return tr;
+  }
+
+  function nextButton(s) {
+    const last = s.question.number >= s.question_total;
+    return el('button', {
+      type: 'button', class: 'btn btn-primary btn-big',
+      onclick: e => {
+        e.target.disabled = true;
+        socket.emit('player:next', { question_id: s.question.id }, err => {
+          if (err) { e.target.disabled = false; alert(t('No response from the server. Try again.')); }
+        });
+      },
+    }, last ? t('See my results') : t('Next question'));
+  }
 
   function onState(s) {
     const sameQuestion = lastState && s.state === 'question' && lastState.state === 'question' &&
@@ -253,6 +302,9 @@
     stopTimer = L.countdown(q.started_ms, q.deadline_ms, timerText, bar);
     return [
       el('div', { class: 'play-top muted' }, el('span', {}, t('Question {n} of {total}', { n: q.number, total: s.question_total })), timerText),
+      selfMode && s.section_count > 1 && s.section.title
+        ? el('div', { class: 'muted small', lang: contentLang, dir: 'auto' }, t('Section {n} of {total}', { n: s.section.number, total: s.section_count }) + ' · ' + s.section.title)
+        : null,
       bar,
       el('p', { class: 'question-text', lang: contentLang, dir: 'auto' }, q.text),
       commonsFigure(q.image, ''),
@@ -296,7 +348,7 @@
       const value = s.my_answer ? s.my_answer.value : pending;
       const input = INPUTS[q.input];
       let body;
-      if (MULTI.includes(q.input)) body = input(q, s);
+      if (MULTI.includes(q.input)) body = [...[].concat(input(q, s)), selfMode ? nextButton(s) : null];
       else body = value ? lockedIn(q, value) : (input ? input(q, s) : null);
       return [
         ...header(s),
@@ -313,7 +365,7 @@
       if (!q.scored) {
         fb = el('div', { class: 'feedback neutral' },
           el('div', { class: 'big' }, mine ? t('Thanks!') : t('Voting closed')),
-          el('div', {}, t('The results are on the screen.')));
+          selfMode ? null : el('div', {}, t('The results are on the screen.')));
       } else if (!mine) {
         fb = el('div', { class: 'feedback bad' }, el('div', { class: 'big' }, t("Time's up")), el('div', {}, t('No answer this time.')));
       } else if (mine.correct) {
@@ -336,10 +388,14 @@
           value ? el('p', {}, t('Your answer: {answer}', { answer: L.describeAnswer(q, value) })) : null,
           L.results(q, s.reveal.results, { key, mine: value, lang: contentLang }),
         ];
+      } else if (selfMode) {
+        // No projector: show the results so far on the phone.
+        detail = L.results(q, s.reveal.results, { mine: value, lang: contentLang });
       } else if (value) {
         detail = el('p', { class: 'muted center', dir: 'auto' }, t('Your answer: {answer}', { answer: L.describeAnswer(q, value) }));
       }
-      return [fb, el('p', { class: 'question-text', lang: contentLang, dir: 'auto' }, q.text), detail].flat();
+      return [fb, el('p', { class: 'question-text', lang: contentLang, dir: 'auto' }, q.text), detail,
+        selfMode ? nextButton(s) : null].flat();
     },
 
     leaderboard: s => [
@@ -348,7 +404,7 @@
       L.leaderboard(s.leaderboard, s.me && s.me.name),
     ],
 
-    finished: s => isPoll
+    finished: s => selfMode && !s.self.closed ? selfDone(s) : isPoll
       ? [center(el('h1', {}, t('Thank you!')), el('p', { class: 'muted' }, t('The poll is over.')))]
       : [
         center(el('h1', {}, t('Final results')), teamLine(s), rankLine(s)),
@@ -357,6 +413,22 @@
         center(el('p', { class: 'muted' }, t('Thanks for playing!'))),
       ],
   };
+
+  /* Self-paced, after the last question, while the link is still open. */
+  function selfDone(s) {
+    const until = s.self.closes_at
+      ? t('Open until {date}.', { date: new Date(s.self.closes_at).toLocaleString(WQ.lang, { dateStyle: 'medium', timeStyle: 'short' }) })
+      : '';
+    if (isPoll) {
+      return [center(el('h1', {}, t('Thank you!')), el('p', { class: 'muted' }, t('Your answers were sent.')))];
+    }
+    return [
+      center(el('h1', {}, t("You're done!")), rankLine(s),
+        el('p', { class: 'muted' }, (t('Others can still play, so the leaderboard may change.') + ' ' + until).trim())),
+      L.leaderboard(s.leaderboard, s.me && s.me.name),
+      center(el('p', { class: 'muted' }, t('Come back to this page later to see the final results.'))),
+    ];
+  }
 
   function send(q, value) {
     if (pending) return;

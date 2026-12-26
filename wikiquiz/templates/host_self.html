@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Own pace: {title}', title=quiz.title) }} · WikiQuiz{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('quizzes.edit', quiz_id=quiz.id) }}">← {{ _('Edit quiz') }}</a></p>
+<section class="card self-host" id="self-host" data-progress-url="{{ url_for('host.self_progress', game_id=game.id) }}"
+         data-remove-url="{{ url_for('host.remove_player', game_id=game.id, player_id=0) }}" data-kind="{{ quiz.kind }}">
+  <h1>{{ quiz.title or _('Untitled quiz') }}</h1>
+  <p class="muted">{{ _('Played at their own pace') }} ·
+    {% if game.closes_at %}{{ _('open until {date} UTC', date=game.closes_at.strftime('%Y-%m-%d %H:%M')) }}{% else %}{{ _('open until you close it') }}{% endif %}</p>
+  <div class="self-share">
+    <img class="self-qr" src="{{ url_for('play.qr', code=quiz.join_code) }}" alt="{{ _('QR code for {url}', url=join_url) }}">
+    <div class="stack">
+      <label>{{ _('Join link') }}
+        <span class="copy-row"><input readonly value="{{ join_url }}" id="join-link"><button class="btn" type="button" id="copy-link">{{ _('Copy') }}</button></span>
+      </label>
+      <p>{{ _('or enter the code') }} <strong class="code-inline">{{ quiz.join_code }}</strong></p>
+    </div>
+  </div>
+  <div class="self-actions">
+    <a class="btn" href="{{ url_for('host.results', game_id=game.id) }}">{{ _('Answers so far') }}</a>
+    <form method="post" action="{{ url_for('host.close_self_paced', game_id=game.id) }}"
+          onsubmit="return confirm({{ _('Close the link now? Nobody will be able to answer any more.')|tojson|forceescape }})">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-danger">{{ _('Close now') }}</button>
+    </form>
+  </div>
+</section>
+<section class="card" style="margin-top:16px">
+  <h2>{{ _('Participants') if quiz.is_poll else _('Players') }} <span class="muted" id="self-summary"></span></h2>
+  <div id="self-players"><p class="muted">{{ _('Loading…') }}</p></div>
+  <p class="muted small">{{ _('Updated every 15 seconds.') }}</p>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/common.js', v=version) }}"></script>
+<script src="{{ url_for('static', filename='js/host_self.js', v=version) }}"></script>
+{% endblock %}

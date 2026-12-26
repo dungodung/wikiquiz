@@ -5,6 +5,7 @@
   let clockOffset = 0; // serverNow - Date.now()
 
   function serverNow() { return Date.now() + clockOffset; }
+  function syncClock(serverMs) { if (typeof serverMs === 'number') clockOffset = serverMs - Date.now(); }
 
   function connect(auth, onState) {
     const banner = document.getElementById('conn');
@@ -231,5 +232,5 @@
     return '';
   }
 
-  WQ.live = { connect, serverNow, countdown, timerBar, leaderboard, teamBoard, teamTag, answerTile, results, describeAnswer, fmt };
+  WQ.live = { connect, serverNow, syncClock, countdown, timerBar, leaderboard, teamBoard, teamTag, answerTile, results, describeAnswer, fmt };
 })();

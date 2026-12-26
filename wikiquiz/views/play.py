@@ -2,9 +2,10 @@ import io
 import secrets
 
 import segno
-from flask import Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, url_for
+from flask import (Blueprint, Response, abort, current_app, flash, g, jsonify, redirect, render_template, request,
+                   url_for)
 
-from .. import live
+from .. import live, selfpaced
 from ..codes import normalize_code
 from ..extensions import db
 from ..i18n import _
@@ -39,12 +40,24 @@ def join_by_code():
     return redirect(url_for("play.join", code=code))
 
 
+def _game_for(quiz):
+    """The quiz's running game; after a self-paced link closes, its players still see their results."""
+    for gm in quiz.games:
+        selfpaced.close_if_expired(gm)
+    game = quiz.active_game()
+    if game is None and quiz.games:
+        last = quiz.games[-1]
+        if last.is_self_paced and _current_player(last) is not None:
+            return last
+    return game
+
+
 @bp.get("/j/<code>")
 def join(code):
     quiz = _quiz_by_code(code)
     if code != quiz.join_code:
         return redirect(url_for("play.join", code=quiz.join_code))
-    game = quiz.active_game()
+    game = _game_for(quiz)
     if game is None:
         return render_template("play_wait.html", quiz=quiz)
     player = _current_player(game)
@@ -58,8 +71,8 @@ def join(code):
 @bp.post("/j/<code>")
 def join_post(code):
     quiz = _quiz_by_code(code)
-    game = quiz.active_game()
-    if game is None:
+    game = _game_for(quiz)
+    if game is None or game.state == "finished":
         return redirect(url_for("play.join", code=quiz.join_code))
     if _current_player(game) is not None:
         return redirect(url_for("play.join", code=quiz.join_code))
@@ -95,8 +108,10 @@ def join_post(code):
         db.session.commit()
         live.notify_host(game)
     resp = redirect(url_for("play.join", code=quiz.join_code))
+    # A self-paced link can stay open for weeks; players come back to see the final results.
+    days = 45 if game.is_self_paced else 2
     resp.set_cookie(
-        live.player_cookie_name(game.id), player.token, max_age=60 * 60 * 24 * 2, httponly=True,
+        live.player_cookie_name(game.id), player.token, max_age=60 * 60 * 24 * days, httponly=True,
         samesite="Lax", secure=current_app.config.get("SESSION_COOKIE_SECURE", False),
     )
     return resp
@@ -110,3 +125,52 @@ def qr(code):
     # save() (unlike svg_inline) emits a standalone SVG with xmlns, needed for <img src>.
     segno.make(url, error="m").save(buf, kind="svg", scale=10, border=2, dark="#000", light="#fff")
     return Response(buf.getvalue(), mimetype="image/svg+xml", headers={"Cache-Control": "public, max-age=3600"})
+
+
+# --- self-paced games (plain HTTP; see selfpaced.py) ---------------------------------------
+
+def _self_player(code):
+    quiz = _quiz_by_code(code)
+    game = _game_for(quiz)
+    if game is None or not game.is_self_paced:
+        abort(404)
+    player = _current_player(game)
+    if player is None:
+        abort(403)
+    return game, player
+
+
+def _json_body() -> dict:
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def _int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+@bp.get("/j/<code>/s/state")
+def self_state(code):
+    game, player = _self_player(code)
+    if player.kicked:
+        return jsonify(state="kicked", game_id=game.id)
+    with live.registry.game_lock(game.id):
+        return jsonify(selfpaced.snapshot(game, player))
+
+
+@bp.post("/j/<code>/s/answer")
+def self_answer(code):
+    game, player = _self_player(code)
+    data = _json_body()
+    with live.registry.game_lock(game.id):
+        return jsonify(selfpaced.answer(game, player, _int(data.get("question_id")), data.get("answer")))
+
+
+@bp.post("/j/<code>/s/next")
+def self_next(code):
+    game, player = _self_player(code)
+    with live.registry.game_lock(game.id):
+        return jsonify(selfpaced.next_question(game, player, _int(_json_body().get("question_id"))))
