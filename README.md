@@ -8,7 +8,7 @@ A free, open-source live quiz platform for Wikimedians, running on
 - The quizmaster starts the quiz, moves through it, and ends it. The top scorers are shown after each section.
 - Quizzes are organised into sections. Sections and questions can be illustrated with Wikimedia Commons images, with attribution shown.
 - When creating, choose a **quiz** (scored, with a leaderboard) or a **poll** (anonymous, no points, results live on the screen, like Mentimeter). See [Question types](#question-types).
-- Quizzes can be built in the editor or imported from a Google Doc.
+- Quizzes and polls can be built in the editor or imported from a Google Doc, with every question type. The format is explained in the app at `/quiz/import/help`.
 - A quiz can be shared with other registered WikiQuiz users, who can then edit and host it.
 - The interface is available in English, German, French, Italian, Spanish and Serbian (Cyrillic and Latin), with light and dark themes. Logged-in users pick their language and theme under **Preferences** (⚙ next to their name). The default is English, and the theme follows the device.
 - Each quiz has a language, set in the editor. If WikiQuiz is translated into that language, players and the projector screen see everything in it. Otherwise they see English.

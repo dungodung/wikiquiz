@@ -8,29 +8,45 @@
     <label>{{ _('Google Docs link') }}
       <input name="url" type="url" value="{{ url }}" placeholder="https://docs.google.com/document/d/…/edit" required>
     </label>
+    <fieldset class="kind-choice">
+      <legend>{{ _('Import as') }}</legend>
+      <label class="radio"><input type="radio" name="kind" value="quiz" {% if kind != 'poll' %}checked{% endif %}> {{ _('Quiz') }}</label>
+      <label class="radio"><input type="radio" name="kind" value="poll" {% if kind == 'poll' %}checked{% endif %}> {{ _('Poll') }}</label>
+    </fieldset>
     <div class="actions"><button class="btn btn-primary" name="action" value="preview">{{ _('Preview') }}</button></div>
   </form>
   <details class="more" {% if not result %}open{% endif %}>
     <summary>{{ _('How should the document look?') }}</summary>
-    <ul>
-      <li>{{ _html('Share it as <strong>“Anyone with the link” → Viewer</strong>.') }}</li>
-      <li>{{ _html('A paragraph in the <strong>Title</strong> style is the quiz title. A <strong>Subtitle</strong> becomes the description.') }}</li>
-      <li>{{ _html('Each <strong>Heading 1</strong> starts a new section.') }}</li>
-      <li>{{ _('Each question is a numbered list item. Its answers are the indented items (second list level) below it.') }}</li>
-      <li>{{ _html('Make the correct answer <strong>bold</strong>.') }}</li>
-      <li>{{ _html('To add an image, put a Commons file (<code>File:Example.jpg</code>) or a Commons link on its own line below a heading or question. Images pasted into the document are not imported.') }}</li>
-    </ul>
+    {% include "_import_basics.html" %}
+    <p><a href="{{ url_for('quizzes.import_help') }}">{{ _('Full guide, with an example for every question type') }}</a></p>
   </details>
 </section>
 
 {% if result %}
+{% macro type_details(q) -%}
+  {%- set s = q.settings or {} -%}
+  {%- if q.type in ('number_guess',) and s.answer is not none -%}
+    {{ s.answer }}{% if s.tolerance %} ± {{ s.tolerance }}{% endif %}{% if s.unit %} {{ s.unit }}{% endif %}
+  {%- elif q.type == 'map_pin' and s.lat is not none -%}
+    {{ s.lat }}, {{ s.lon }} · {{ _('{n} km', n=s.radius_km) }}
+  {%- elif q.type == 'scale' -%}
+    {{ s.min }}–{{ s.max }}{% if s.min_label or s.max_label %} ({{ s.min_label or '…' }} – {{ s.max_label or '…' }}){% endif %}
+  {%- elif q.type in ('word_cloud', 'open_text') -%}
+    {% if s.entries %}{{ _n('Up to {n} answer per person', 'Up to {n} answers per person', s.entries) }}{% else %}{{ _('No limit') }}{% endif %}
+  {%- elif q.type == 'poll_choice' and s.multiple -%}
+    {{ _('Participants can pick several answers') }}
+  {%- elif q.type == 'number' and s.unit -%}
+    {{ s.unit }}
+  {%- endif -%}
+{%- endmacro %}
 <section class="card import-preview" style="margin-top:16px">
   <div class="page-head">
     <h2>{{ result.data.title }}</h2>
     <form method="post" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="url" value="{{ url }}">
-      <button class="btn btn-primary" name="action" value="create">{{ _('Create quiz') }}</button>
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <button class="btn btn-primary" name="action" value="create">{{ _('Create poll') if kind == 'poll' else _('Create quiz') }}</button>
     </form>
   </div>
   {% set nq = namespace(n=0) %}
@@ -51,10 +67,14 @@
       {% if s.description %}<p class="muted">{{ s.description }}</p>{% endif %}
       <ol start="{{ qn.n + 1 }}">
       {% for q in s.questions %}{% set qn.n = qn.n + 1 %}
+        {% set details = type_details(q) %}
         <li>{{ q.text }}{% if q.image %} <span class="muted small">🖼 {{ q.image }}</span>{% endif %}
+          <span class="type-badge">{{ _(labels[q.type]) }}</span>{% if details|trim %} <span class="muted small">{{ details }}</span>{% endif %}
+          {% if q.options %}
           <ul>
-          {% for o in q.options %}<li class="{{ 'correct' if o.correct }}">{{ o.text }}{% if o.correct %} ✔{% endif %}</li>{% endfor %}
+          {% for o in q.options %}<li class="{{ 'correct' if o.correct and q.type != 'type_answer' }}">{{ o.text }}{% if o.correct and q.type != 'type_answer' %} ✔{% endif %}</li>{% endfor %}
           </ul>
+          {% endif %}
         </li>
       {% endfor %}
       </ol>

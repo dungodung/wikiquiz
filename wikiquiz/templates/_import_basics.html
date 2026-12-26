@@ -1,0 +1,10 @@
+{# The document layout the Google Docs importer understands (import page and help page). #}
+<ul>
+  <li>{{ _html('Share it as <strong>“Anyone with the link” → Viewer</strong>.') }}</li>
+  <li>{{ _html('A paragraph in the <strong>Title</strong> style is the quiz title. A <strong>Subtitle</strong> becomes the description.') }}</li>
+  <li>{{ _html('Each <strong>Heading 1</strong> starts a new section.') }}</li>
+  <li>{{ _('Each question is a numbered list item. Its answers are the indented items (second list level) below it.') }}</li>
+  <li>{{ _html('Make the correct answer <strong>bold</strong>.') }}</li>
+  <li>{{ _html('For other question types, put the type in square brackets at the start of the question, for example <code>[{type}]</code>.', type=_(labels.word_cloud)) }}</li>
+  <li>{{ _html('To add an image, put a Commons file (<code>File:Example.jpg</code>) or a Commons link on its own line below a heading or question. Images pasted into the document are not imported.') }}</li>
+</ul>
